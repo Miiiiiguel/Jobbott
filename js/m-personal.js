@@ -76,7 +76,8 @@ E.mods.archivos = v => {
     [...files].forEach(file => {
       const rec = { id: sv.next('AR'), f: E.today(), tipo: 'Adjunto', doc: file.name, mod: fm || 'archivos', desc: `${(file.size / 1024).toFixed(0)} KB · ${file.type || 'archivo'}`, auto: false };
       s.archivos.push(rec);
-      if (/^image\//.test(file.type) && file.size < 180000) { const r = new FileReader(); r.onload = () => { rec.img = r.result; E.save(); }; r.readAsDataURL(file); }
+      if (E.nube && E.nube.on) E.nube.subir(file, rec);
+      else if (/^image\//.test(file.type) && file.size < 180000) { const r = new FileReader(); r.onload = () => { rec.img = r.result; E.save(); }; r.readAsDataURL(file); }
       E.emit('archivos', `Adjunto ${file.name} registrado`, fm ? [fm] : []);
     });
     E.refresh();
@@ -92,7 +93,9 @@ E.mods.archivos = v => {
 };
 
 /* ================= VISOR DE DOCUMENTOS ================= */
-const docHead = (titulo, id, f, quien, extra = '') => `<header><div><p class="note">${esc(E.S.cfg.empresa)} · NIT 900.555.214-3</p><h4>${esc(titulo)} ${esc(id)}</h4><p class="note">${E.flong(f)}</p></div><div style="text-align:right">${quien}${extra}</div></header>`;
+/* el NIT de la empresa: el de sus ajustes; la demostración conserva el de ejemplo */
+E.nitEmpresa = () => E.S.cfg.nit || (E.nube && E.nube.on ? '' : '900.555.214-3');
+const docHead = (titulo, id, f, quien, extra = '') => `<header><div><p class="note">${esc(E.S.cfg.empresa)}${E.nitEmpresa() ? ' · NIT ' + esc(E.nitEmpresa()) : ''}</p><h4>${esc(titulo)} ${esc(id)}</h4><p class="note">${E.flong(f)}</p></div><div style="text-align:right">${quien}${extra}</div></header>`;
 E.acts['doc-ver'] = b => {
   const s = E.S, id = b.dataset.id;
   /* un solo botón abre cualquier código: cada tipo va a su propio visor */
@@ -107,12 +110,12 @@ E.acts['doc-ver'] = b => {
   if (v) {
     const t = sv.ter(v.cli); title = 'Factura de venta';
     const su = (t.sucs || []).find(x => x.n === v.suc);
-    body = docHead('Factura', id, v.f, `<b>${esc(t.nombre)}</b><p class="note">NIT ${esc(t.nit)} · ${esc(su ? su.n + ', ' + su.ciudad : t.ciudad)}</p>`)
+    body = docHead('Factura', id, v.f, `<b>${esc(t.nombre)}</b><p class="note">${t.nit ? `NIT ${esc(t.nit)} · ` : ''}${esc(su ? su.n + ', ' + su.ciudad : t.ciudad)}</p>`)
       + E.table([{ h: 'Referencia', f: i => esc(sv.ref(i.ref).nombre) }, { h: 'Combinación', f: i => E.comb(i.comb, 1) }, { h: 'Talla', n: 1, k: 'talla' }, { h: 'Pares', n: 1, k: 'cant' }, { h: 'Precio', n: 1, f: i => money(i.precio) }, { h: 'Total', n: 1, f: i => money(i.cant * i.precio) }], v.items, { cls: '' })
       + `<div class="pl"><span>Subtotal</span><b>${money(v.sub)}</b></div><div class="pl"><span>IVA ${s.cfg.iva}%</span><b>${money(v.iva)}</b></div><div class="pl tot"><span>Total</span><b>${money(v.total)}</b></div><div class="sumline"><span>${v.forma === 'credito' ? 'Crédito, vence ' + E.fdate(v.venc) : 'Contado en ' + esc(sv.ctaName(v.cta))}</span><span>Saldo <b>${money(v.saldo)}</b></span>${v.pedido ? `<span>Pedido ${E.lkDoc ? E.lkDoc(v.pedido) : esc(v.pedido)}</span>` : ''}<span>Costo <b>${money(v.costo)}</b></span></div>`;
   } else if (c) {
     const t = sv.ter(c.prov); title = 'Orden de compra';
-    body = docHead(title, id, c.f, `<b>${esc(t.nombre)}</b><p class="note">NIT ${esc(t.nit)} · ${esc(t.ciudad)}</p>`)
+    body = docHead(title, id, c.f, `<b>${esc(t.nombre)}</b><p class="note">${t.nit ? `NIT ${esc(t.nit)} · ` : ''}${esc(t.ciudad)}</p>`)
       + E.table([{ h: 'Insumo', f: i => esc(sv.mp(i.mp)?.nombre) }, { h: 'Cantidad', n: 1, f: i => `${E.num(i.cant)} ${esc(sv.mp(i.mp)?.und)}` }, { h: 'Unitario', n: 1, f: i => money(i.costo) }, { h: 'Total', n: 1, f: i => money(i.cant * i.costo) }], c.items, { cls: '' })
       + `<div class="pl tot"><span>Total</span><b>${money(c.total)}</b></div><div class="sumline"><span>${c.forma === 'credito' ? 'Crédito, vence ' + E.fdate(c.venc) : 'Contado desde ' + esc(sv.ctaName(c.cta))}</span><span>Saldo <b>${money(c.saldo)}</b></span>${c.origen === 'planeacion' ? '<span>Generada desde una planeación</span>' : ''}</div><p class="note">Los insumos entraron a la Bodega de producción.</p>`;
   } else if (ab) {
@@ -146,7 +149,10 @@ E.acts['doc-ver'] = b => {
       + `<div class="pl"><span>Servicio</span><b>${esc(ds.serv)} ${esc(sx.n || '')}</b></div><div class="pl"><span>Pares</span><b>${ds.pares}</b></div><div class="pl"><span>Tarifa por par</span><b>${money(sx.tarifa || 0)}</b></div><div class="pl tot"><span>Valor</span><b>${money(ds.valor)}</b></div><p class="note">${ds.pagado ? 'Pagado en la nómina ' + esc(ds.pagado) + '.' : 'Pendiente: se paga en la próxima liquidación de nómina.'}</p>`;
   } else if (att) {
     title = 'Adjunto';
-    body = docHead('Adjunto', '', att.f, E.meta[att.mod] ? E.chip(att.mod) : '') + `<div class="pl"><span>Archivo</span><b style="overflow-wrap:anywhere">${esc(att.doc)}</b></div><div class="pl"><span>Detalle</span><b>${esc(att.desc)}</b></div>` + (att.img && /^data:image\//.test(att.img) ? `<img src="${esc(att.img)}" alt="${esc(att.doc)}" style="max-width:100%;border-radius:10px">` : '<p class="note">El contenido completo se guardará en el servidor cuando conectes la base de datos de la fábrica.</p>');
+    body = docHead('Adjunto', '', att.f, E.meta[att.mod] ? E.chip(att.mod) : '') + `<div class="pl"><span>Archivo</span><b style="overflow-wrap:anywhere">${esc(att.doc)}</b></div><div class="pl"><span>Detalle</span><b>${esc(att.desc)}</b></div>` + (att.ruta ? `${/^image\//.test(att.mime || '') ? `<img class="nb-prev" alt="${esc(att.doc)}" style="max-width:100%;border-radius:10px;min-height:40px">` : ''}<p class="acts" style="margin:10px 0 0"><button type="button" class="btn pri" data-act="arc-abrir" data-id="${esc(att.id)}">Abrir archivo</button><button type="button" class="btn" data-act="arc-bajar" data-id="${esc(att.id)}">Descargar</button></p><p class="note">Guardado en la nube de la empresa. Solo lo ven las personas con cuenta.</p>`
+      : att.subiendo ? '<p class="note">Subiendo a la nube…</p>'
+      : att.img && /^data:image\//.test(att.img) ? `<img src="${esc(att.img)}" alt="${esc(att.doc)}" style="max-width:100%;border-radius:10px">`
+      : `<p class="note">${E.nube && E.nube.disponible ? 'Este adjunto se registró en la demostración: el archivo quedó solo en el equipo donde se subió.' : 'En la demostración solo se guardan las fotos pequeñas. En la versión con cuentas, cada archivo se guarda completo en la nube.'}</p>`);
   } else {
     const ms = s.movs.filter(m => m.doc === id), k = s.kardex.filter(x => x.doc === id), a = s.archivos.find(x => x.doc === id);
     title = a ? a.tipo : 'Documento';
@@ -156,6 +162,10 @@ E.acts['doc-ver'] = b => {
       + (a ? `<p class="note">${esc(a.desc || '')}</p>` : '');
   }
   const links = [...new Set([...s.movs.filter(m => m.doc === id).map(m => sv.ctaMod(m.cta)), ...(s.kardex.some(x => x.doc === id) ? ['inventario'] : []), ...(s.abonos.some(x => x.doc === id) ? ['cuadres'] : []), 'archivos'])];
-  E.modal({ title, ok: '', wide: true, body: `<div class="doc">${body}${E.hilo ? E.hilo(id) : ''}<p class="ml"><span>Este documento movió</span>${links.map(E.chip).join('')}</p></div>` });
+  const m = E.modal({ title, ok: '', wide: true, body: `<div class="doc">${body}${E.hilo ? E.hilo(id) : ''}<p class="ml"><span>Este documento movió</span>${links.map(E.chip).join('')}</p></div>` });
+  const im = m.el.querySelector('.nb-prev');
+  if (im && att && E.nube) E.nube.vistaPrevia(att, im);
 };
+E.acts['arc-abrir'] = b => { const a = E.S.archivos.find(x => x.id === b.dataset.id); if (a && E.nube) E.nube.abrirArchivo(a, false); };
+E.acts['arc-bajar'] = b => { const a = E.S.archivos.find(x => x.id === b.dataset.id); if (a && E.nube) E.nube.abrirArchivo(a, true); };
 }

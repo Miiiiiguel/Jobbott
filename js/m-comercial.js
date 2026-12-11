@@ -226,7 +226,7 @@ E.mods.terceros = v => {
       { l: 'Nos deben', v: E.mshort(sv.stats().cxc), s: 'cuentas por cobrar', c: 'hi' },
       { l: 'Debemos', v: E.mshort(sv.stats().cxp), s: 'cuentas por pagar' }])
     + `<div class="sec">${tabs}${search('ter', 'Buscar por nombre, NIT o ciudad')}${E.table([
-      { h: 'Nombre', f: t => `<b>${esc(t.nombre)}</b><br><span class="mut">NIT ${esc(t.nit)}</span>` }, { h: 'Ciudad', k: 'ciudad' }, { h: 'Sucursales', n: 1, f: t => (t.sucs || []).length || '' }, { h: 'Teléfono', f: t => `<span style="white-space:nowrap">${esc(t.tel)}</span>` },
+      { h: 'Nombre', f: t => `<b>${esc(t.nombre)}</b>${t.nit ? `<br><span class="mut">NIT ${esc(t.nit)}</span>` : ''}` }, { h: 'Ciudad', k: 'ciudad' }, { h: 'Sucursales', n: 1, f: t => (t.sucs || []).length || '' }, { h: 'Teléfono', f: t => `<span style="white-space:nowrap">${esc(t.tel)}</span>` },
       ...(cli ? [{ h: 'Cupo', n: 1, f: t => t.cupo ? E.mshort(t.cupo) : 'Contado' }] : []),
       { h: cli ? 'Compró, 30 días' : 'Le compramos, 30 días', n: 1, f: t => money(t.mov) },
       { h: 'Saldo', n: 1, f: t => t.saldo ? `<b>${money(t.saldo)}</b>` : '<span class="mut">Al día</span>' },
@@ -257,7 +257,7 @@ E.acts['ter-ver'] = b => {
   const saldo = docs.reduce((a, x) => a + x.saldo, 0);
   E.modal({
     title: `Estado de cuenta`, ok: '', wide: true,
-    body: `<div class="doc"><header><div><h4>${esc(t.nombre)}</h4><p class="note">NIT ${esc(t.nit)} · ${esc(t.ciudad)} · ${esc(t.tel)}</p>${(t.sucs || []).length ? `<p class="note">Sucursales: ${t.sucs.map(x => esc(x.n + ' (' + x.ciudad + ')')).join(', ')}</p>` : ''}</div><div style="text-align:right"><span class="note">${cli ? 'Nos debe' : 'Le debemos'}</span><h4>${money(saldo)}</h4></div></header>
+    body: `<div class="doc"><header><div><h4>${esc(t.nombre)}</h4><p class="note">${t.nit ? `NIT ${esc(t.nit)} · ` : ''}${esc(t.ciudad)} · ${esc(t.tel)}</p>${(t.sucs || []).length ? `<p class="note">Sucursales: ${t.sucs.map(x => esc(x.n + ' (' + x.ciudad + ')')).join(', ')}</p>` : ''}</div><div style="text-align:right"><span class="note">${cli ? 'Nos debe' : 'Le debemos'}</span><h4>${money(saldo)}</h4></div></header>
       ${E.table([{ h: 'Documento', f: x => `<button type="button" class="chip ${/^GA-/.test(x.id) ? 'g-fin' : 'g-com'}" data-act="doc-ver" data-id="${x.id}">${esc(x.id)}</button>${/^GA-/.test(x.id) ? ` <span class="mut">${esc(x.cat)}</span>` : ''}` }, { h: 'Fecha', f: x => E.fdate(x.f) }, { h: 'Vence', f: x => E.fdate(x.venc) }, { h: 'Total', n: 1, f: x => money(x.total) }, { h: 'Saldo', n: 1, f: x => money(x.saldo) }, { h: 'Estado', f: estado },
         { h: '', f: x => x.saldo > 0 ? `<button type="button" class="btn sm" data-act="abono" data-id="${x.id}">${cli ? 'Recaudar' : 'Pagar'}</button>` : '' }], docs.slice(0, 40), { empty: 'Sin documentos todavía.' })}
       ${cli ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b>Pedidos</b>${E.btn('pd-new', 'Nuevo pedido', 'sm', `data-cli="${esc(t.id)}"`)}</div>${E.table([{ h: 'Pedido', f: p => E.lkDoc(p.id) }, { h: 'Fecha', f: p => E.fdate(p.f) }, { h: 'Entrega', f: p => E.fdate(p.entrega) }, { h: 'Pares', n: 1, k: 'pares' }, { h: 'Avance', f: p => E.pedidoBarra ? E.pedidoBarra(p, p.estado === 'abierto' ? sv.cobertura()[p.id] : null) : '' }, { h: 'Estado', f: p => { const x = sv.pedidoEstado(p); return `<span class="tag ${x.c}">${esc(x.t)}</span>`; } }], s.pedidos.filter(p => p.cli === t.id).slice().reverse().slice(0, 12), { empty: 'Sin pedidos todavía.' })}` : ''}

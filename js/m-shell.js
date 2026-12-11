@@ -114,6 +114,7 @@ const PASOS = {
   buscar: { t: 'Busca cualquier cosa', d: 'Un lote, un cliente o una tarea, desde una sola caja.', b: 'Buscar', run: () => E.buscar() },
   asis: { t: 'Pregúntale al asistente', d: 'Escríbele como a un compañero: “¿qué debo atender hoy?”.', b: 'Preguntar', run: () => E.asis.open() },
   demo: { t: 'Simula un día', d: 'Mira cómo una venta o un vale mueven los demás módulos.', b: 'Simular', run: () => E.demoDia() },
+  gente: { t: 'Crea las cuentas de tu gente', d: 'Cada persona entra con su usuario, su contraseña y su rol.', b: 'Crear cuentas', run: () => E.acts['nb-gente']() },
   informe: { t: 'Mira el informe gerencial', d: 'Producción, ventas y dinero del mes en una página.', b: 'Ver informe', go: 'igerencial' },
   plan: { t: 'Planea una producción', d: 'Eliges la referencia y las curvas; el sistema calcula los insumos.', b: 'Planear', a: 'pl-new', m: 'produccion' },
   esc: { t: 'Registra un vale en planta', d: 'Así avanza la curva y se suma el destajo de cada persona.', b: 'Escanear', a: 'esc', m: 'planta' },
@@ -147,11 +148,11 @@ const POR_VISITA = { igerencial: 'informe', inventario: 'pt', ifinanciero: 'ifin
 const emit0 = E.emit;
 E.emit = (mod, txt, ...r) => {
   emit0(mod, txt, ...r);
-  if (!E.silent && !E.demo) POR_MOV.forEach(([k, f]) => { if (f(mod, String(txt))) E.paso(k); });
+  if (!E.silent && !E.demo && !E.calla) POR_MOV.forEach(([k, f]) => { if (f(mod, String(txt))) E.paso(k); });
 };
 
 const hechos = () => E.pref.pasos || {};
-const pasosRol = () => POR_ROL[E.rol()] || null;
+const pasosRol = () => { const l = POR_ROL[E.rol()] || null; return l && E.nube && E.nube.on ? l.map(x => (x === 'demo' ? 'gente' : x)) : l; };
 let reciente = '';
 const marca = (k, i, ok) => ok ? svg(IC.ok, 16, 2.6) : String(i + 1);
 const texto = (k, ok) => `<b>${ok ? '<span class="sr">Hecho: </span>' : ''}${esc(PASOS[k].t)}</b><small>${esc(PASOS[k].d)}</small>`;

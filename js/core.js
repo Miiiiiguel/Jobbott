@@ -204,7 +204,7 @@ E.emit = (mod, txt, fx = [], f) => {
   fx = [...new Set(fx)].filter(x => x !== mod && E.meta[x]);
   S.log.unshift({ f: f || E.today(), h: E.silent ? '' : E.hora(), mod, txt, fx });
   if (S.log.length > 400) S.log.length = 400;
-  if (!E.silent) { E.save(); toast(mod, txt, fx); setTimeout(() => E.pulse(mod, fx), 80); }
+  if (!E.silent && !E.calla) { E.save(); toast(mod, txt, fx); setTimeout(() => E.pulse(mod, fx), 80); }
 };
 /* aviso de lo que pasó: se va solo a los 5 s, se queda mientras el puntero o el foco estén encima */
 function toast(mod, txt, fx) {

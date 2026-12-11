@@ -1,6 +1,7 @@
 /* Arranque: catálogos de la fábrica, 35 días de ejemplo generados con las mismas funciones del sistema, simulador y ajustes */
 {
 const E = ERP, sv = ERP.sv, VER = 4;
+E.VER = VER;
 
 /* ---------- catálogos: así está configurada la fábrica de ejemplo ---------- */
 const CURVA = { H: { 38: 1, 39: 2, 40: 3, 41: 3, 42: 2, 43: 1 }, D: { 35: 1, 36: 2, 37: 3, 38: 3, 39: 2, 40: 1 }, ESC: { 30: 1, 31: 1, 32: 2, 33: 2, 34: 2, 35: 2, 36: 1, 37: 1 } };
@@ -104,7 +105,7 @@ E.seed = () => {
   const t = E.today(), d0 = E.addDays(t, -35), nd = new Date(), nowMin = nd.getHours() * 60 + nd.getMinutes();
   const cat = catalogo();
   const s = E.S = {
-    v: VER, cfg: { empresa: 'Calzado Horizonte', iva: 19, prefijo: 'JBT', inicio: d0, capital: 0 }, seq: {}, ...cat,
+    v: VER, cfg: { empresa: 'Calzado Horizonte', nit: '900.555.214-3', iva: 19, prefijo: 'JBT', inicio: d0, capital: 0 }, seq: {}, ...cat,
     stk: { BP: {} }, pt: {}, kardex: [], planes: [], lotes: [], envios: [], novedades: [], producidos: [], destajo: [],
     ventas: [], compras: [], movs: [], abonos: [], gastos: [], nominas: [], archivos: [], cierres: [], cortes: [], pedidos: [], log: []
   };
@@ -241,9 +242,36 @@ E.seed = () => {
   return s;
 };
 
+/* ---------- empresa real nueva: con la estructura de una fábrica (sin movimientos) o casi vacía ---------- */
+E.vacia = (nombre, estructura, quien) => {
+  const t = E.today(), cat = catalogo();
+  const s = {
+    v: VER, cfg: { empresa: nombre, iva: 19, prefijo: 'JBT', inicio: t, capital: 0 }, seq: {},
+    stk: { BP: {} }, pt: {}, kardex: [], planes: [], lotes: [], envios: [], novedades: [], producidos: [], destajo: [],
+    ventas: [], compras: [], movs: [], abonos: [], gastos: [], nominas: [], archivos: [], cierres: [], cortes: [], pedidos: [], log: []
+  };
+  const yo = { id: 'E01', nombre: quien || 'Gerente', cargo: 'Gerente', loc: null, pago: 'fijo', base: 0, activo: true };
+  const mostrador = { id: 'C01', tipo: 'cliente', nombre: 'Venta en mostrador', nit: '222.222.222', ciudad: '', tel: '', cupo: 0, sucs: [] };
+  const caja = [{ id: 'caja', nombre: 'Caja general', usuario: 'E01' }];
+  if (estructura) {
+    Object.assign(s, cat);
+    s.mp.forEach(m => { delete m.stock0; });
+    const nom = ['Proveedor de sintéticos', 'Proveedor de suelas', 'Proveedor de insumos', 'Proveedor de empaques', 'Proveedor de sublimación y DTF'];
+    s.terceros = [mostrador, ...cat.terceros.filter(x => x.tipo === 'proveedor').map((p, i) => ({ ...p, nombre: nom[i] || p.nombre, nit: '', ciudad: '', tel: '', sucs: [] }))];
+    s.centros = cat.centros.map(c => ({ ...c, dir: '', resp: 'E01' }));
+    autorizar(s);
+  } else {
+    Object.assign(s, { unidades: cat.unidades, presentaciones: cat.presentaciones, centros: [{ id: 'CT1', nombre: 'Sede principal', dir: '', resp: 'E01' }], locs: [], servicios: cat.servicios.filter(x => x.tipo === 'gasto'), mp: [], lineas: [], refs: [], plantillas: [], pinsumos: [], terceros: [mostrador] });
+  }
+  Object.assign(s, { empleados: [yo], cajas: caja, bancos: [] });
+  s.log.unshift({ f: t, h: E.hora(), mod: 'inicio', txt: `${nombre} empezó a usar Jobbott`, fx: [] });
+  return s;
+};
+
 /* ---------- simulador: un día real de la fábrica, paso a paso, con las funciones de siempre ---------- */
 const wait = ms => new Promise(r => setTimeout(r, ms));
 E.demoDia = async () => {
+  if (E.nube && E.nube.on) { if (E.aviso) E.aviso('El simulador es solo para la demostración: en tu empresa real cada movimiento es de verdad.'); return; }
   if (E.demo) return;
   const s = E.S, bts = [...document.querySelectorAll('#demo,#side-demo')];
   const lbl = (b, t) => { (b.querySelector('.bt') || b).textContent = t; };
@@ -274,26 +302,28 @@ E.demoDia = async () => {
 };
 
 /* ---------- ajustes ---------- */
-const ajustes = () => E.modal({
+const ajustes = () => { const nube = !!(E.nube && E.nube.on), jefe = !nube || E.nube.yo.rol === 'gerente', ro = jefe ? '' : ' disabled'; return E.modal({
   title: 'Ajustes de la empresa',
-  body: `${E.fld('cf-e', 'Nombre de la empresa', E.inp('cf-e', `value="${E.esc(E.S.cfg.empresa)}"`))}<div class="g2">${E.fld('cf-i', 'IVA en ventas, %', E.inp('cf-i', `type="number" min="0" max="30" value="${E.S.cfg.iva}"`))}${E.fld('cf-p', 'Prefijo de los vales', E.inp('cf-p', `value="${E.esc(E.S.cfg.prefijo)}" maxlength="5"`))}</div>
+  body: `<div class="g2">${E.fld('cf-e', 'Nombre de la empresa', E.inp('cf-e', `value="${E.esc(E.S.cfg.empresa)}"${ro}`))}${E.fld('cf-nit', 'NIT de la empresa', E.inp('cf-nit', `value="${E.esc(E.S.cfg.nit || '')}" placeholder="Ej. 900123456-7" autocomplete="off"${ro}`))}</div><div class="g2">${E.fld('cf-i', 'IVA en ventas, %', E.inp('cf-i', `type="number" min="0" max="30" value="${E.S.cfg.iva}"${ro}`))}${E.fld('cf-p', 'Prefijo de los vales', E.inp('cf-p', `value="${E.esc(E.S.cfg.prefijo)}" maxlength="5"${ro}`))}</div>${jefe ? '' : '<p class="note" style="margin:-4px 0 0">Solo el gerente cambia los datos de la empresa.</p>'}
     <fieldset class="pan" style="display:grid;gap:10px;margin:0"><legend class="eyebrow" style="padding:0 6px">Apariencia</legend><div class="roles">${[['auto', 'Automática', 'La misma de tu equipo'], ['light', 'Clara', 'Cielo y vidrio blanco'], ['dark', 'Oscura', 'Tinta azul, para poca luz']].map(([k, n, d]) => `<label class="rolc"><input type="radio" name="cf-t" value="${k}" ${(E.pref.theme || 'auto') === k ? 'checked' : ''}><span><b>${n}</b><small>${d}</small></span></label>`).join('')}</div></fieldset>
-    <div class="pan" style="display:grid;gap:8px"><b>Datos de ejemplo</b><p class="note">Todo lo que ves son datos de ejemplo de una fábrica de 17 personas con dos sedes, guardados solo en este navegador. Puedes volver a empezar.</p><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="cf-r" style="width:20px;height:20px"> Borrar mis cambios y generar 35 días nuevos de ejemplo</label></div>`,
+    ${nube ? `<div class="pan" style="display:grid;gap:8px"><b>Tu cuenta y tus datos</b><p class="note" style="margin:0">Todo se guarda en la nube. ${jefe ? 'Desde Mi cuenta manejas las personas, las copias de seguridad y tu contraseña.' : E.nube.yo.rol === 'admin' ? 'Desde Mi cuenta descargas las copias de seguridad y cambias tu contraseña.' : 'Desde Mi cuenta cambias tu contraseña o sales.'}</p><button type="button" class="btn" data-act="nb-cuenta" style="justify-self:start">Abrir Mi cuenta</button></div>` : `<div class="pan" style="display:grid;gap:8px"><b>Datos de ejemplo</b><p class="note">Todo lo que ves son datos de ejemplo de una fábrica de 17 personas con dos sedes, guardados solo en este navegador. Puedes volver a empezar.</p><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="cf-r" style="width:20px;height:20px"> Borrar mis cambios y generar 35 días nuevos de ejemplo</label></div>`}`,
   onOk: f => {
     const th = (f.querySelector('[name=cf-t]:checked') || {}).value || 'auto';
     if (th === 'auto') delete E.pref.theme; else E.pref.theme = th;
     E.savePref(); E.applyTheme();
-    if (f.querySelector('#cf-r').checked) { E.reset(); return; }
+    if (f.querySelector('#cf-r') && f.querySelector('#cf-r').checked) { E.reset(); return; }
+    if (!jefe) return;
     const n = E.v(f, 'cf-e').trim(), p = E.v(f, 'cf-p').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!n) throw Error('Escribe el nombre de la empresa.');
     if (!p) throw Error('Escribe el prefijo de los vales, por ejemplo JBT.');
-    Object.assign(E.S.cfg, { empresa: n, iva: Math.max(0, Math.min(30, E.nv(f, 'cf-i'))), prefijo: p }); E.save();
+    Object.assign(E.S.cfg, { empresa: n, nit: E.v(f, 'cf-nit').trim().slice(0, 20), iva: Math.max(0, Math.min(30, E.nv(f, 'cf-i'))), prefijo: p }); E.save();
   }
-});
+}); };
 
 const start = data => {
   const ok = d => d && d.v === VER && Array.isArray(d.lotes) && Array.isArray(d.log);
-  E.S = ok(data) ? data : (ok(E.load()) ? E.load() : E.seed());
+  /* con la nube, los datos vienen de la empresa: nunca se cambian por los de ejemplo */
+  E.S = E.nube && E.nube.on ? data : ok(data) ? data : (ok(E.load()) ? E.load() : E.seed());
   if (!Array.isArray(E.S.pedidos)) E.S.pedidos = [];
   /* la app ahora se llama Jobbott: la fábrica de ejemplo deja el nombre viejo */
   if (E.S.cfg && E.S.cfg.empresa === 'Calzado Aurora') E.S.cfg.empresa = 'Calzado Horizonte';
@@ -312,5 +342,6 @@ const start = data => {
 };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => E.S);
-if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
+const arrancar = d => (E.nube && E.nube.arranque ? E.nube.arranque(start, d) : start(d));
+if (hot && hot.ready) hot.ready(arrancar); else arrancar(hot && hot.data);
 }
