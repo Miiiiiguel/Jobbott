@@ -6,7 +6,7 @@ Demo en línea de Jobbott, el sistema para fábricas de calzado: pedidos de clie
 - Modo planta para escanear y pantalla de TV en vivo.
 - Asistente en modo guiado.
 
-Mientras no se conecte a la nube, es una demo: los datos son de ejemplo y lo que cada persona registra se guarda solo en su propio navegador.
+La página abre en la entrada a la nube. Con el botón "Ver la demostración" se abre la demo: los datos son de ejemplo y lo que cada persona registra se guarda solo en su propio navegador.
 
 La versión para empresas guarda todo en la nube (Supabase), con cuenta y contraseña por persona, permisos por rol, archivos, copias de seguridad y trabajo sin internet. Ver `nube/LEEME.md`.
 

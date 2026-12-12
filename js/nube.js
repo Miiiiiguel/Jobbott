@@ -385,6 +385,9 @@ const traducir = err => {
     /Invalid login credentials/i.test(m) ? 'Usuario o contraseña incorrectos.'
     : /Failed to fetch|NetworkError|network|Load failed|fetch/i.test(m) ? 'No hay conexión a internet. Revisa el wifi o los datos.'
     : /banned|User is banned/i.test(m) ? 'Esta cuenta está desactivada. Habla con el gerente.'
+    : /Password should contain|weak_password|weak password/i.test(m) ? 'La contraseña debe tener al menos una mayúscula, una minúscula y un número.'
+    : /Password should be at least/i.test(m) ? 'La contraseña debe tener al menos ' + ((m.match(/\d+/) || [12])[0]) + ' caracteres.'
+    : /same.*password|different from the old/i.test(m) ? 'La contraseña nueva debe ser distinta de la anterior.'
     : /JWT|token.*expired|session/i.test(m) ? 'Tu sesión venció. Vuelve a entrar.'
     : m);
   if ((err && err.code === '42501') || /permiso|no permite|Solo el gerente|Solo puedes/i.test(m)) e.permiso = true;
@@ -453,7 +456,11 @@ const pintarEstado = () => {
 /* ---------- 9. pantalla de entrada ---------- */
 const LOGO = '<svg width="56" height="56" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22.5" fill="#00095F"/><path d="M12.2 78.6V12.4h66.6" fill="none" stroke="#8BD2FF" stroke-width="1.2"/><g fill="none" stroke="#7DF6FF" stroke-width="1.75" stroke-linecap="round"><ellipse cx="50" cy="50.2" rx="24" ry="25"/><ellipse cx="50.6" cy="51" rx="26.4" ry="22.4" transform="rotate(11 50.6 51)"/><path d="M35.6 30.6L30.6 27M64.4 30.6L69.4 27"/></g><g fill="#7DF6FF"><circle cx="29.4" cy="26.2" r="2.1"/><circle cx="70.6" cy="26.2" r="2.1"/><circle cx="42.4" cy="61.6" r="2.2"/><circle cx="58.4" cy="61.6" r="2.2"/></g></svg>';
 const OJO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-const claveCampo = (id, label, auto) => `<label class="fld" for="${id}"><span>${esc(label)}</span><span class="nb-pw"><input id="${id}" name="${id}" type="password" autocomplete="${auto}" minlength="8" required><button type="button" class="nb-ver" data-ver="${id}" aria-label="Mostrar contraseña" aria-pressed="false">${OJO}</button></span></label>`;
+const claveCampo = (id, label, auto) => `<label class="fld" for="${id}"><span>${esc(label)}</span><span class="nb-pw"><input id="${id}" name="${id}" type="password" autocomplete="${auto}" minlength="12" required><button type="button" class="nb-ver" data-ver="${id}" aria-label="Mostrar contraseña" aria-pressed="false">${OJO}</button></span></label>`;
+// la nube exige: 12 o más caracteres, con mayúscula, minúscula y número
+const REGLA_CLAVE = 'Mínimo 12 caracteres, con al menos una mayúscula, una minúscula y un número.';
+const claveMala = p => (String(p || '').length < 12 ? 'La contraseña debe tener al menos 12 caracteres.'
+  : !/[a-z]/.test(p) || !/[A-Z]/.test(p) || !/[0-9]/.test(p) ? 'La contraseña debe tener al menos una mayúscula, una minúscula y un número.' : '');
 let pantalla = null;
 const abrirPantalla = () => {
   if (pantalla) return pantalla;
@@ -529,7 +536,8 @@ const vistaCrear = () => {
       <p class="nb-ayuda">Va en minúsculas y sin espacios. Todos entran con <b>usuario@<span id="nc-cv">codigo</span></b>.</p>
       <div class="g2"><label class="fld" for="nc-q"><span>Tu nombre</span><input id="nc-q" autocomplete="name" placeholder="Johan Pérez" required></label>
       <label class="fld" for="nc-u"><span>Tu usuario</span><input id="nc-u" autocapitalize="none" spellcheck="false" placeholder="johan" maxlength="31" required></label></div>
-      ${claveCampo('nc-p', 'Contraseña (mínimo 8 caracteres)', 'new-password')}
+      ${claveCampo('nc-p', 'Contraseña', 'new-password')}
+      <p class="nb-ayuda">${REGLA_CLAVE}</p>
       ${claveCampo('nc-p2', 'Repite la contraseña', 'new-password')}
       <p class="err nb-err" role="alert"></p>
       <button type="submit" class="btn pri nb-ok">Crear empresa</button>
@@ -551,7 +559,7 @@ const vistaCrear = () => {
       if (!/^[a-z0-9][a-z0-9-]{1,18}[a-z0-9]$/.test(d.clave)) return malo('#nc-c', 'El código corto lleva de 3 a 20 letras o números, en minúsculas.');
       if (!d.quien) return malo('#nc-q', 'Escribe tu nombre.');
       if (!/^[a-z0-9][a-z0-9._-]{0,30}$/.test(d.usuario)) return malo('#nc-u', 'Tu usuario va en minúsculas, sin espacios.');
-      if (d.contrasena.length < 8) return malo('#nc-p', 'La contraseña debe tener al menos 8 caracteres.');
+      if (claveMala(d.contrasena)) return malo('#nc-p', claveMala(d.contrasena));
       if (d.contrasena !== $('#nc-p2').value) return malo('#nc-p2', 'Las dos contraseñas no son iguales.');
       err.textContent = ''; ocupado(f, true, 'Creando…');
       try {
@@ -768,10 +776,10 @@ E.acts['nb-salir'] = () => salir();
 E.acts['nb-clave'] = () => {
   const m = E.modal({
     title: 'Cambiar mi contraseña', ok: 'Cambiar contraseña',
-    body: `${claveCampo('nb-c1', 'Nueva contraseña (mínimo 8 caracteres)', 'new-password')}${claveCampo('nb-c2', 'Repítela', 'new-password')}`,
+    body: `${claveCampo('nb-c1', 'Nueva contraseña', 'new-password')}<p class="note" style="margin:-4px 0 0">${REGLA_CLAVE}</p>${claveCampo('nb-c2', 'Repítela', 'new-password')}`,
     onOk: f => {
       const a = E.v(f, 'nb-c1'), b = E.v(f, 'nb-c2');
-      if (a.length < 8) throw Error('La contraseña debe tener al menos 8 caracteres.');
+      if (claveMala(a)) throw Error(claveMala(a));
       if (a !== b) throw Error('Las dos contraseñas no son iguales.');
       ocupado(f, true, 'Cambiando…');
       api.miClave(a).then(() => { m.close(); avisar('Listo: tu contraseña cambió. Úsala la próxima vez que entres.'); }).catch(err => { ocupado(f, false); f.querySelector('.err').textContent = err.message; });
@@ -786,10 +794,12 @@ const verClave = el => el.addEventListener('click', e => {
 });
 
 /* ---------- 11. personas y accesos (solo el gerente) ---------- */
+// tres grupos de 4, fácil de dictar: Kmnp-qr7s-tu3v (14 caracteres, con mayúscula, minúscula y número)
 const generarClave = () => {
-  const L1 = 'abcdefghjkmnpqrstuvwxyz', D = '23456789', a = new Uint32Array(10); crypto.getRandomValues(a);
-  const s = [...a].map((x, i) => (i % 5 === 4 ? D[x % D.length] : L1[x % L1.length]));
-  return s.slice(0, 5).join('') + '-' + s.slice(5).join('');
+  const L1 = 'abcdefghjkmnpqrstuvwxyz', D = '23456789', a = new Uint32Array(12); crypto.getRandomValues(a);
+  const s = [...a].map((x, i) => (i % 4 === 2 ? D[x % D.length] : L1[x % L1.length]));
+  s[0] = s[0].toUpperCase();
+  return [s.slice(0, 4), s.slice(4, 8), s.slice(8)].map(g => g.join('')).join('-');
 };
 const opsEmp = () => [['', 'Ninguno'], ...E.S.empleados.filter(e => e.activo !== false).map(e => [e.id, `${e.nombre}${e.loc ? ' · ' + ((sv.loc(e.loc) || {}).n || '') : ' · ' + (e.cargo || '')}`])];
 E.acts['nb-gente'] = async () => {
@@ -814,13 +824,13 @@ E.acts['nb-persona'] = b => {
       ${E.fld('np-r', 'Rol', E.sel('np-r', roles, m ? m.rol : 'operario'))}
       ${E.fld('np-e', 'Empleado de la fábrica (opcional)', E.sel('np-e', opsEmp(), m ? m.emp || '' : ''))}
       <p class="note" style="margin:-4px 0 0">Si es operario, únelo a su empleado: así solo puede escanear a su nombre y ve lo que lleva ganado.</p>
-      ${nuevo ? `<label class="fld" for="np-p"><span>Contraseña para entregarle</span><span class="nb-pw"><input id="np-p" name="np-p" value="${pw}" autocomplete="new-password" spellcheck="false" minlength="8"><button type="button" class="btn sm" data-gen>Otra</button></span></label><p class="note" style="margin:-4px 0 0">Se la entregas en persona o por WhatsApp. La puede cambiar en Mi cuenta.</p>` : `<label class="nb-chk"><input type="checkbox" id="np-a" ${m.activo ? 'checked' : ''}${m.id === N.yo.uid ? ' disabled' : ''}><span>Cuenta activa (si la desactivas, ya no puede entrar)</span></label>`}`,
+      ${nuevo ? `<label class="fld" for="np-p"><span>Contraseña para entregarle</span><span class="nb-pw"><input id="np-p" name="np-p" value="${pw}" autocomplete="new-password" spellcheck="false" minlength="12"><button type="button" class="btn sm" data-gen>Otra</button></span></label><p class="note" style="margin:-4px 0 0">Se la entregas en persona o por WhatsApp. La puede cambiar en Mi cuenta.</p>` : `<label class="nb-chk"><input type="checkbox" id="np-a" ${m.activo ? 'checked' : ''}${m.id === N.yo.uid ? ' disabled' : ''}><span>Cuenta activa (si la desactivas, ya no puede entrar)</span></label>`}`,
     onOk: f => {
       const d = { nombre: E.v(f, 'np-n').trim(), rol: E.v(f, 'np-r'), emp: E.v(f, 'np-e') };
       if (!d.nombre) throw Error('Escribe el nombre de la persona.');
       const body = nuevo ? { accion: 'usuario', empresa: emp, ...d, usuario: E.v(f, 'np-u').trim().toLowerCase(), contrasena: E.v(f, 'np-p') } : { accion: 'editar', empresa: emp, id: m.id, ...d, activo: f.querySelector('#np-a').checked };
       if (nuevo && !/^[a-z0-9][a-z0-9._-]{0,30}$/.test(body.usuario)) throw Error('El usuario va en minúsculas y sin espacios, por ejemplo maria o maria.r.');
-      if (nuevo && body.contrasena.length < 8) throw Error('La contraseña debe tener al menos 8 caracteres.');
+      if (nuevo && claveMala(body.contrasena)) throw Error(claveMala(body.contrasena));
       ocupado(f, true, 'Guardando…');
       api.cuentas(body).then(async () => {
         h.close();
@@ -845,10 +855,10 @@ E.acts['nb-reclave'] = b => {
   const pw = generarClave();
   const h = E.modal({
     title: `Nueva contraseña para ${m.nombre}`, ok: 'Cambiar contraseña',
-    body: `<p class="note" style="margin-top:0">Úsalo cuando alguien olvide su contraseña. La anterior deja de servir.</p><label class="fld" for="rc-p"><span>Nueva contraseña</span><span class="nb-pw"><input id="rc-p" name="rc-p" value="${pw}" spellcheck="false" minlength="8"><button type="button" class="btn sm" data-gen>Otra</button></span></label>`,
+    body: `<p class="note" style="margin-top:0">Úsalo cuando alguien olvide su contraseña. La anterior deja de servir.</p><label class="fld" for="rc-p"><span>Nueva contraseña</span><span class="nb-pw"><input id="rc-p" name="rc-p" value="${pw}" spellcheck="false" minlength="12"><button type="button" class="btn sm" data-gen>Otra</button></span></label>`,
     onOk: f => {
       const p = E.v(f, 'rc-p');
-      if (p.length < 8) throw Error('La contraseña debe tener al menos 8 caracteres.');
+      if (claveMala(p)) throw Error(claveMala(p));
       ocupado(f, true, 'Cambiando…');
       api.cuentas({ accion: 'clave', empresa: emp, id: m.id, contrasena: p }).then(() => {
         h.close();

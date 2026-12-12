@@ -22,7 +22,16 @@ const correo = (usuario: string, clave: string) => `${usuario}.${clave}@${DOMINI
 const limpiarUsuario = (u: unknown) => String(u || '').trim().toLowerCase();
 const okUsuario = (u: string) => /^[a-z0-9][a-z0-9._-]{0,30}$/.test(u) && !u.includes('..');
 const okClave = (c: string) => /^[a-z0-9][a-z0-9-]{1,18}[a-z0-9]$/.test(c);
-const okContrasena = (p: unknown) => typeof p === 'string' && p.length >= 8 && p.length <= 72;
+// la misma regla que exige Auth en este proyecto: 12 o más, con mayúscula, minúscula y número
+const okContrasena = (p: unknown) => typeof p === 'string' && p.length >= 12 && p.length <= 72 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /[0-9]/.test(p);
+const MALA_CLAVE = 'La contraseña debe tener al menos 12 caracteres, con una mayúscula, una minúscula y un número.';
+// mensajes de Auth en español
+const enEspanol = (m = '') =>
+  /Password should contain|weak_password|weak password/i.test(m) ? MALA_CLAVE
+  : /Password should be at least/i.test(m) ? MALA_CLAVE
+  : /already|registered|exists/i.test(m) ? 'Ese usuario ya existe.'
+  : /same.*password|different from the old/i.test(m) ? 'La contraseña nueva debe ser distinta de la anterior.'
+  : m || 'error';
 const huella = async (t: string) => {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -55,12 +64,12 @@ Deno.serve(async req => {
       if (!okClave(clave)) return falla('El código de la empresa va en minúsculas, sin espacios: de 3 a 20 letras, números o guiones.');
       if (!okUsuario(usuario)) return falla('Tu usuario va en minúsculas, sin espacios (puede llevar punto o guion).');
       if (!quienEs) return falla('Escribe tu nombre.');
-      if (!okContrasena(b.contrasena)) return falla('La contraseña debe tener al menos 8 caracteres.');
+      if (!okContrasena(b.contrasena)) return falla(MALA_CLAVE);
       const h = await huella(String(b.codigo || ''));
       if (!(await rpc('jb_adm_codigo', { h }))) return falla('El código de activación no sirve o ya se usó.', 403);
       if (!(await rpc('jb_adm_clave_libre', { clave }))) return falla('Ese código de empresa ya existe. Escoge otro.');
       const { data, error } = await adm.auth.admin.createUser({ email: correo(usuario, clave), password: String(b.contrasena), email_confirm: true, user_metadata: { nombre: quienEs }, app_metadata: { app: 'jobbott' } });
-      if (error || !data.user) return falla('No se pudo crear la cuenta: ' + (error?.message || 'error'));
+      if (error || !data.user) return falla('No se pudo crear la cuenta: ' + enEspanol(error?.message));
       try {
         const e = await rpc('jb_adm_empresa', { h, nombre, clave, uid: data.user.id, usuario, quien: quienEs });
         return resp({ ok: true, empresa: e, entrar: `${usuario}@${clave}` });
@@ -82,9 +91,9 @@ Deno.serve(async req => {
       if (!okUsuario(usuario)) return falla('El usuario va en minúsculas, sin espacios (puede llevar punto o guion).');
       if (!nombre) return falla('Escribe el nombre de la persona.');
       if (!ROLES.includes(rol)) return falla('Escoge el rol.');
-      if (!okContrasena(b.contrasena)) return falla('La contraseña debe tener al menos 8 caracteres.');
+      if (!okContrasena(b.contrasena)) return falla(MALA_CLAVE);
       const { data, error } = await adm.auth.admin.createUser({ email: correo(usuario, info.clave), password: String(b.contrasena), email_confirm: true, user_metadata: { nombre }, app_metadata: { app: 'jobbott' } });
-      if (error || !data.user) return falla(/already|registered|exists/i.test(error?.message || '') ? 'Ese usuario ya existe en la empresa.' : 'No se pudo crear la cuenta: ' + (error?.message || 'error'));
+      if (error || !data.user) return falla(/already|registered|exists/i.test(error?.message || '') ? 'Ese usuario ya existe en la empresa.' : 'No se pudo crear la cuenta: ' + enEspanol(error?.message));
       try {
         await rpc('jb_adm_miembro', { e, uid: data.user.id, usuario, nombre, rol, emp: String(b.emp || '') });
       } catch (err) {
@@ -98,9 +107,9 @@ Deno.serve(async req => {
     if (!(await rpc('jb_adm_es_de', { e, uid }))) return falla('Esa persona no es de esta empresa.', 404);
 
     if (accion === 'clave') {
-      if (!okContrasena(b.contrasena)) return falla('La contraseña debe tener al menos 8 caracteres.');
+      if (!okContrasena(b.contrasena)) return falla(MALA_CLAVE);
       const { error } = await adm.auth.admin.updateUserById(uid, { password: String(b.contrasena) });
-      if (error) return falla('No se pudo cambiar la contraseña: ' + error.message);
+      if (error) return falla('No se pudo cambiar la contraseña: ' + enEspanol(error.message));
       return resp({ ok: true });
     }
 
