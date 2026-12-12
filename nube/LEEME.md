@@ -26,4 +26,21 @@ Jobbott guarda los datos de cada empresa en Supabase (base de datos Postgres, cu
    `insert into jobbott.codigos(hash, nota) values (encode(sha256('JBXXXX0001'::bytea), 'hex'), 'para quién');`
 4. En `index.html`, llenar `window.JB_NUBE = { url: 'https://<proyecto>.supabase.co', key: '<llave publicable>' }`.
 
+## Empresa nueva
+
+Al crear la empresa, el gerente escoge cómo empezar:
+
+- **Con la estructura de una fábrica de calzado**: áreas, líneas, referencias, insumos y proveedores de ejemplo, sin movimientos ni dinero.
+- **Vacía**: solo unidades, presentaciones, una sede, la caja general y el cliente de mostrador.
+
+En el Inicio, el gerente ve la tarjeta "Configura tu empresa" con 9 pasos en orden. Cada paso se marca solo cuando ya hay datos, y la tarjeta se va cuando todo está listo. Si alguien abre un formulario que necesita algo que aún no existe (por ejemplo, planear sin plantillas), Jobbott le dice qué crear primero y le da el botón para hacerlo.
+
 La pantalla de entrada tiene el botón "Ver la demostración": abre la demo con datos de ejemplo, guardados solo en el navegador. Si `JB_NUBE` es `null`, la página abre directo en la demostración.
+
+## Dinero entre personas
+
+- **Transferir a la caja de otra persona**: el dinero sale de una vez de la caja de origen y queda "en camino". Entra a la caja de destino cuando la persona a cargo de esa caja la acepta desde su propia cuenta (en su celular o computador). Si la rechaza, o quien la envió la anula, el dinero vuelve a la caja de origen. Sirve también cuando el efectivo se entrega en la mano.
+- A un banco o entre tus propias cajas, la transferencia entra de una vez.
+- Para aceptar, la cuenta debe estar unida a su nombre de empleado (Cuentas → Editar → Empleado de la fábrica). El gerente puede aceptar o anular cualquiera, por si la persona no tiene cuenta.
+- La nube revisa cada paso: una transferencia siempre queda a nombre de quien la envía, y solo la persona que recibe puede aceptarla o rechazarla.
+- **Gastos y salidas de dinero**: el formulario muestra lo disponible en la caja o banco elegido. Si el valor es mayor, no deja guardar (o se registra a crédito).

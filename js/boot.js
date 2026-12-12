@@ -107,7 +107,7 @@ E.seed = () => {
   const s = E.S = {
     v: VER, cfg: { empresa: 'Calzado Horizonte', nit: '900.555.214-3', iva: 19, prefijo: 'JBT', inicio: d0, capital: 0 }, seq: {}, ...cat,
     stk: { BP: {} }, pt: {}, kardex: [], planes: [], lotes: [], envios: [], novedades: [], producidos: [], destajo: [],
-    ventas: [], compras: [], movs: [], abonos: [], gastos: [], nominas: [], archivos: [], cierres: [], cortes: [], pedidos: [], log: []
+    ventas: [], compras: [], movs: [], abonos: [], gastos: [], nominas: [], archivos: [], cierres: [], cortes: [], pedidos: [], transferencias: [], log: []
   };
   autorizar(s);
   E.silent = true;
@@ -248,7 +248,7 @@ E.vacia = (nombre, estructura, quien) => {
   const s = {
     v: VER, cfg: { empresa: nombre, iva: 19, prefijo: 'JBT', inicio: t, capital: 0 }, seq: {},
     stk: { BP: {} }, pt: {}, kardex: [], planes: [], lotes: [], envios: [], novedades: [], producidos: [], destajo: [],
-    ventas: [], compras: [], movs: [], abonos: [], gastos: [], nominas: [], archivos: [], cierres: [], cortes: [], pedidos: [], log: []
+    ventas: [], compras: [], movs: [], abonos: [], gastos: [], nominas: [], archivos: [], cierres: [], cortes: [], pedidos: [], transferencias: [], log: []
   };
   const yo = { id: 'E01', nombre: quien || 'Gerente', cargo: 'Gerente', loc: null, pago: 'fijo', base: 0, activo: true };
   const mostrador = { id: 'C01', tipo: 'cliente', nombre: 'Venta en mostrador', nit: '222.222.222', ciudad: '', tel: '', cupo: 0, sucs: [] };

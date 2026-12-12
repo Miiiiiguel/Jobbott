@@ -129,18 +129,18 @@ const reconciliar = (t, s) => {
 };
 
 /* ---------- 3. acciones grabadas: cada servicio que cambia datos queda como un paso ---------- */
-const MUT = ['enviar', 'planear', 'escanear', 'reponer', 'producirInsumo', 'compra', 'comprarFaltante', 'venta', 'pedidoNuevo', 'pedidoCerrar', 'abono', 'manual', 'traslado', 'cierre', 'gasto', 'nomina', 'ajuste', 'cerrarPeriodo'];
+const MUT = ['enviar', 'planear', 'escanear', 'reponer', 'producirInsumo', 'compra', 'comprarFaltante', 'venta', 'pedidoNuevo', 'pedidoCerrar', 'abono', 'manual', 'traslado', 'trasladoAceptar', 'trasladoDevolver', 'cierre', 'gasto', 'nomina', 'ajuste', 'cerrarPeriodo'];
 const ORIG = {};
 let prof = 0, cola = [];
 const ser = a => JSON.parse(JSON.stringify(a.map(x => (x === undefined ? { $u: 1 } : x))));
 const des = a => (a || []).map(x => (esObj(x) && x.$u === 1 && Object.keys(x).length === 1 ? undefined : x));
 const PERM = {
-  jefe: { c: ['emit', 'planear', 'comprarFaltante', 'producirInsumo', 'reponer', 'escanear', 'ajuste', 'enviar', 'compra', 'abono', 'nomina'], k: ['plantillas', 'lineas', 'refs', 'mp', 'servicios', 'pinsumos', 'unidades', 'presentaciones', 'locs', 'centros', 'empleados', 'terceros', 'archivos'] },
-  operario: { c: ['emit', 'escanear', 'reponer'], k: [] },
-  ventas: { c: ['emit', 'venta', 'pedidoNuevo', 'pedidoCerrar', 'abono', 'cierre', 'manual', 'traslado'], k: ['terceros', 'archivos', 'cajas', 'movs'] },
-  admin: { c: ['emit', 'abono', 'manual', 'traslado', 'cierre', 'gasto', 'nomina', 'compra', 'comprarFaltante', 'cerrarPeriodo', 'ajuste'], k: ['cajas', 'bancos', 'movs', 'terceros', 'empleados', 'servicios', 'archivos'] }
+  jefe: { c: ['emit', 'planear', 'comprarFaltante', 'producirInsumo', 'reponer', 'escanear', 'ajuste', 'enviar', 'compra', 'abono', 'nomina', 'trasladoAceptar', 'trasladoDevolver'], k: ['plantillas', 'lineas', 'refs', 'mp', 'servicios', 'pinsumos', 'unidades', 'presentaciones', 'locs', 'centros', 'empleados', 'terceros', 'archivos'] },
+  operario: { c: ['emit', 'escanear', 'reponer', 'trasladoAceptar', 'trasladoDevolver'], k: [] },
+  ventas: { c: ['emit', 'venta', 'pedidoNuevo', 'pedidoCerrar', 'abono', 'cierre', 'manual', 'traslado', 'trasladoAceptar', 'trasladoDevolver'], k: ['terceros', 'archivos', 'cajas', 'movs'] },
+  admin: { c: ['emit', 'abono', 'manual', 'traslado', 'trasladoAceptar', 'trasladoDevolver', 'cierre', 'gasto', 'nomina', 'compra', 'comprarFaltante', 'cerrarPeriodo', 'ajuste'], k: ['cajas', 'bancos', 'movs', 'terceros', 'empleados', 'servicios', 'archivos'] }
 };
-const QUE = { emit: 'registrar', planear: 'planear producción', comprarFaltante: 'comprar lo que falta', producirInsumo: 'producir insumos', reponer: 'reponer material', escanear: 'escanear vales', ajuste: 'ajustar inventario', enviar: 'enviar material a un área', compra: 'registrar compras', abono: 'registrar abonos', nomina: 'pagar la nómina', venta: 'facturar', pedidoNuevo: 'crear pedidos', pedidoCerrar: 'cerrar pedidos', cierre: 'cerrar caja', manual: 'registrar movimientos de caja o bancos', traslado: 'trasladar dinero', gasto: 'registrar gastos', cerrarPeriodo: 'cerrar el periodo contable' };
+const QUE = { emit: 'registrar', planear: 'planear producción', comprarFaltante: 'comprar lo que falta', producirInsumo: 'producir insumos', reponer: 'reponer material', escanear: 'escanear vales', ajuste: 'ajustar inventario', enviar: 'enviar material a un área', compra: 'registrar compras', abono: 'registrar abonos', nomina: 'pagar la nómina', venta: 'facturar', pedidoNuevo: 'crear pedidos', pedidoCerrar: 'cerrar pedidos', cierre: 'cerrar caja', manual: 'registrar movimientos de caja o bancos', traslado: 'trasladar dinero', trasladoAceptar: 'aceptar transferencias', trasladoDevolver: 'devolver transferencias', gasto: 'registrar gastos', cerrarPeriodo: 'cerrar el periodo contable' };
 const NOMK = { plantillas: 'plantillas', lineas: 'líneas', refs: 'referencias', mp: 'insumos', servicios: 'servicios', pinsumos: 'plantillas de insumo', unidades: 'unidades', presentaciones: 'presentaciones', locs: 'áreas', centros: 'centros', empleados: 'empleados', terceros: 'clientes y proveedores', archivos: 'archivos', cajas: 'cajas', bancos: 'bancos', movs: 'movimientos', cfg: 'los ajustes de la empresa' };
 const permiteC = f => { const r = N.yo && N.yo.rol; if (!r || r === 'gerente') return true; return (PERM[r] || { c: [] }).c.includes(f); };
 const permiteK = k => { const r = N.yo && N.yo.rol; if (!r || r === 'gerente') return true; return k === 'seq' || (PERM[r] || { k: [] }).k.includes(k); };
@@ -317,16 +317,34 @@ const recibir = async () => {
     const r = await api.ops(emp, head);
     falla = 0;
     if (r.head <= head || !r.ops.length) return;
-    const antes = head;
+    const antes = head, trfAntes = estadosTrf();
     const res = await aplicarRemotos(r.ops, r.head);
     if (res === 'recargado' || head === antes) return;
     sellar();
     if (pend.length) { reconstruir(); empujar(); }
     else { L = B; cacheL = null; reconciliar(E.S, clon(B)); refrescar(); }
+    avisosTrf(trfAntes);
     guardarLocal();
     falla = 0;
   } catch (err) { falla++; }
   finally { recibiendo = false; pintarEstado(); }
+};
+/* avisos de dinero que llegan de otro equipo: me enviaron una transferencia, o aceptaron / rechazaron la que envié */
+const estadosTrf = () => { const o = {}; ((E.S && E.S.transferencias) || []).forEach(t => { o[t.id] = t.estado; }); return o; };
+const avisosTrf = antes => {
+  try {
+    const y = N.yo || {}, yo = (E.quienSoy ? E.quienSoy().emp : y.emp) || null, money = E.money;
+    ((E.S && E.S.transferencias) || []).forEach(t => {
+      const a = antes[t.id];
+      if (a === t.estado) return;
+      if (!a && t.estado === 'pendiente' && (t.recibe === yo || y.rol === 'gerente')) {
+        avisar(t.recibe === yo ? `Te enviaron ${money(t.valor)} desde ${sv.ctaName(t.de)}. Acéptala en Inicio cuando tengas el dinero en tus manos.` : `Hay una transferencia de ${money(t.valor)} a ${sv.ctaName(t.a)} esperando que ${sv.trfNombre(t.recibe)} la acepte.`);
+        try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* sin vibración */ }
+      } else if (a === 'pendiente' && t.estado !== 'pendiente' && yo && t.por === yo && t.quien !== yo) {
+        avisar(`${t.quienN || sv.trfNombre(t.recibe)} ${t.estado === 'aceptada' ? 'aceptó' : t.estado === 'rechazada' ? 'rechazó' : 'anuló'} tu transferencia de ${money(t.valor)}${t.estado === 'aceptada' ? '' : ': el dinero volvió a ' + sv.ctaName(t.de)}.`);
+      }
+    });
+  } catch (err) { console.warn(err); }
 };
 let refrescoPend = 0;
 const refrescar = () => {
@@ -396,7 +414,7 @@ const traducir = err => {
 };
 let sb = null, canal = null;
 const cargarLib = () => (window.supabase ? Promise.resolve() : new Promise((ok, ko) => {
-  const s = document.createElement('script'); s.src = 'js/vendor/supabase.js'; s.onload = ok; s.onerror = () => ko(Error('No se pudo cargar la conexión con la nube. Revisa internet.')); document.head.append(s);
+  const s = document.createElement('script'); s.src = 'js/vendor/supabase.js?v=20261212b'; s.onload = ok; s.onerror = () => ko(Error('No se pudo cargar la conexión con la nube. Revisa internet.')); document.head.append(s);
 }));
 const apiReal = {
   async iniciar() { await cargarLib(); sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'jobbott-sesion' } }); },
@@ -482,7 +500,8 @@ const vista = (html, alAbrir) => {
   c.innerHTML = html;
   if (alAbrir) alAbrir(c);
   const f = c.querySelector('input:not([type=hidden]):not([disabled]),button.btn.pri');
-  if (f) setTimeout(() => f.focus(), 30);
+  /* el cursor va al primer campo, salvo que la persona ya esté escribiendo en otro */
+  if (f) setTimeout(() => { if (c.isConnected && !c.contains(document.activeElement)) f.focus(); }, 30);
   return c;
 };
 const ocupado = (form, si, txt) => {
@@ -505,7 +524,7 @@ const vistaEntrar = (msg = '') => {
     </form>
     <div class="nb-otras"><button type="button" class="btn" data-nb="crear">Crear mi empresa</button><button type="button" class="nb-link" data-nb="demo">Ver la demostración con datos de ejemplo</button></div>`, c => {
     const f = c.querySelector('form');
-    if (r.ultimo) setTimeout(() => c.querySelector('#nb-p').focus(), 40);
+    if (r.ultimo) setTimeout(() => { const a = document.activeElement; if (c.isConnected && (!c.contains(a) || a === c.querySelector('#nb-u'))) c.querySelector('#nb-p').focus(); }, 40);
     f.addEventListener('submit', async e => {
       e.preventDefault();
       const err = f.querySelector('.nb-err');
@@ -813,6 +832,14 @@ E.acts['nb-gente'] = async () => {
     onOk: () => {}
   });
 };
+/* usuario libre a partir del nombre: pedro, si ya existe pedro.g (inicial del apellido), luego pedro2… */
+const usado = u => miembros.some(x => x.usuario === u);
+const sugerirUsuario = (nombre, evitar = '') => {
+  const p = String(nombre || '').trim().split(/\s+/).map(slug).filter(Boolean); if (!p.length) return '';
+  const op = [p[0], p[1] ? `${p[0]}.${p[1][0]}` : '', p[1] ? `${p[0]}.${p[1]}` : ''].filter(Boolean);
+  for (let i = 2; i < 50; i++) op.push(p[0] + i);
+  return op.find(u => u !== evitar && !usado(u) && u.length <= 31) || p[0];
+};
 E.acts['nb-persona'] = b => {
   const m = b && b.dataset && b.dataset.id ? miembros.find(x => x.id === b.dataset.id) : null;
   const nuevo = !m, pw = generarClave();
@@ -830,6 +857,7 @@ E.acts['nb-persona'] = b => {
       if (!d.nombre) throw Error('Escribe el nombre de la persona.');
       const body = nuevo ? { accion: 'usuario', empresa: emp, ...d, usuario: E.v(f, 'np-u').trim().toLowerCase(), contrasena: E.v(f, 'np-p') } : { accion: 'editar', empresa: emp, id: m.id, ...d, activo: f.querySelector('#np-a').checked };
       if (nuevo && !/^[a-z0-9][a-z0-9._-]{0,30}$/.test(body.usuario)) throw Error('El usuario va en minúsculas y sin espacios, por ejemplo maria o maria.r.');
+      if (nuevo && usado(body.usuario)) throw Error(`El usuario ${body.usuario} ya lo tiene otra persona. Prueba con ${sugerirUsuario(d.nombre, body.usuario)}.`);
       if (nuevo && claveMala(body.contrasena)) throw Error(claveMala(body.contrasena));
       ocupado(f, true, 'Guardando…');
       api.cuentas(body).then(async () => {
@@ -845,7 +873,8 @@ E.acts['nb-persona'] = b => {
   const f = h.form;
   if (nuevo) {
     let tocado = false;
-    f.querySelector('#np-n').addEventListener('input', () => { if (!tocado) { f.querySelector('#np-u').value = slug(f.querySelector('#np-n').value.split(' ')[0] || ''); f.querySelector('#np-ver').textContent = `${f.querySelector('#np-u').value || 'usuario'}@${N.yo.clave}`; } });
+    if (!miembros.length) cargarMiembros().catch(() => {});
+    f.querySelector('#np-n').addEventListener('input', () => { if (!tocado) { f.querySelector('#np-u').value = sugerirUsuario(f.querySelector('#np-n').value); f.querySelector('#np-ver').textContent = `${f.querySelector('#np-u').value || 'usuario'}@${N.yo.clave}`; } });
     f.querySelector('#np-u').addEventListener('input', () => { tocado = true; const i = f.querySelector('#np-u'); i.value = i.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''); f.querySelector('#np-ver').textContent = `${i.value || 'usuario'}@${N.yo.clave}`; });
     f.querySelector('[data-gen]').addEventListener('click', () => { f.querySelector('#np-p').value = generarClave(); });
   }

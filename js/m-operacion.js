@@ -62,8 +62,9 @@ E.mods.inventario = v => {
 
 E.acts['inv-aj'] = b => {
   const s = E.S, bods = sv.bodegas();
+  if (!s.mp.length && !s.plantillas.length) { E.falta('Ajuste por conteo físico', 'Aún no hay nada que contar: crea primero los insumos (y, para el producto terminado, las referencias con su plantilla).', [['mp-ed', 'Nuevo insumo']]); return; }
   const opts = [...bods.flatMap(bd => s.mp.filter(m => bd === 'BP' || sv.stock(m.id, bd) > 0).map(m => [`${bd}:${m.id}`, `${sv.bod(bd)} · ${m.nombre} (${m.und})`])), ...s.plantillas.flatMap(p => p.combs.flatMap(c => sv.tallas(p.ref).map(t => [sv.ptKey(p.ref, c, t), `Producto terminado · ${p.ref} ${c} talla ${t}`])))];
-  const key0 = b.dataset.key || opts[0][0];
+  const key0 = (b.dataset && b.dataset.key) || opts[0][0];
   if (!opts.some(o => o[0] === key0)) opts.unshift([key0, key0]);
   const actual = k => k.includes('|') ? (s.pt[k] || 0) : sv.stock(k.split(':')[1], k.split(':')[0]);
   E.modal({
@@ -78,6 +79,8 @@ E.acts['inv-aj'] = b => {
 };
 E.acts['inv-env'] = () => {
   const s = E.S, dest = sv.bodegas().filter(b => b !== 'BP');
+  if (!dest.length) { E.falta('Enviar insumos a un área', s.locs.length ? 'Todas tus áreas trabajan directo con la bodega de producción, así que no hace falta enviarles insumos. Si un área tiene su propia bodega, edítala en Centros y quita esa marca.' : 'Primero crea las áreas de la planta (corte, guarnición, montaje…). Las que tienen bodega propia reciben insumos desde la bodega de producción.', s.locs.length ? [['go:centros', 'Ir a Centros']] : [['ar-ed', 'Nueva área']]); return; }
+  if (!s.mp.length) { E.falta('Enviar insumos a un área', 'Primero crea los insumos y regístrales una compra para que haya qué enviar.', [['mp-ed', 'Nuevo insumo']]); return; }
   E.modal({
     title: 'Enviar insumos a un área', ok: 'Enviar',
     body: `<p class="note">Las planeaciones envían solas lo que cada curva necesita. Usa esto para surtir un área por fuera de una planeación.</p><div class="g2">${E.fld('en-a', 'Área', E.sel('en-a', dest.map(b => [b, sv.loc(b).n])))}${E.fld('en-m', 'Insumo', E.sel('en-m', s.mp.map(m => [m.id, `${m.nombre} (${m.und})`])))}${E.fld('en-c', 'Cantidad', E.inp('en-c', 'type="number" min="0" step="0.01"'))}</div><p class="note" id="en-s"></p>`,
@@ -115,7 +118,8 @@ E.mods.centros = v => {
         <div class="acts"><button type="button" class="btn sm" data-act="ar-ed" data-id="${l.id}">Editar</button><button type="button" class="btn sm" data-go="produccion">Ver tablero</button></div></article>`).join('') || '<div class="empty">Este centro aún no tiene áreas.</div>'}</div></section>`).join('');
 };
 E.acts['ar-ed'] = b => {
-  const s = E.S, l = b.dataset.id ? sv.loc(b.dataset.id) : { n: '', centro: s.centros[0].id, modo: 'doble', cap: 6 };
+  const s = E.S, l = b.dataset.id ? sv.loc(b.dataset.id) : { n: '', centro: (s.centros[0] || {}).id, modo: 'doble', cap: 6 };
+  if (!s.centros.length) { E.falta('Nueva área de producción', 'Primero crea un centro productivo: la sede donde está la planta.', [['ct-ed', 'Nuevo centro']]); return; }
   E.modal({
     title: l.id ? `Área ${l.n}` : 'Nueva área de producción',
     body: `${E.fld('a-n', 'Nombre del área', E.inp('a-n', `value="${esc(l.n)}" placeholder="Ej. Bordado"`))}<div class="g2">${E.fld('a-c', 'Centro productivo', E.sel('a-c', s.centros.map(c => [c.id, c.nombre]), l.centro))}${E.fld('a-m', 'Cómo se escanea el vale', E.sel('a-m', [['doble', 'Inicio y fin por separado'], ['unico', 'Un escaneo inicia y finaliza']], l.modo))}${E.fld('a-k', 'Capacidad, curvas por día', E.inp('a-k', `type="number" min="1" value="${l.cap}"`))}</div><label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="a-b" style="width:20px;height:20px" ${l.bod ? 'checked' : ''}> Trabaja directo con la bodega de producción (no tiene bodega propia)</label>`,
@@ -123,20 +127,20 @@ E.acts['ar-ed'] = b => {
       const n = E.v(f, 'a-n').trim(); if (!n) throw Error('Escribe el nombre del área.');
       const d = { n, centro: E.v(f, 'a-c'), modo: E.v(f, 'a-m'), cap: Math.max(1, E.nv(f, 'a-k')), bod: f.querySelector('#a-b').checked ? 'BP' : undefined };
       if (l.id) { Object.assign(l, d); if (!d.bod) delete l.bod; }
-      else { d.id = 'L' + String(s.locs.length + 1).padStart(2, '0'); if (!d.bod) delete d.bod; s.locs.push(d); }
+      else { d.id = E.nid(s.locs, 'L'); if (!d.bod) delete d.bod; s.locs.push(d); }
       E.emit('centros', `Área ${n} ${l.id ? 'actualizada' : 'creada'} en ${sv.centro(d.centro).nombre}`, ['produccion', 'productos', 'inventario']);
     }
   });
 };
 E.acts['ct-ed'] = b => {
-  const s = E.S, c = b.dataset.id ? sv.centro(b.dataset.id) : { nombre: '', dir: '', resp: 'E16' };
+  const s = E.S, c = b.dataset.id ? sv.centro(b.dataset.id) : { nombre: '', dir: '', resp: (s.empleados.find(e => /gerente/i.test(e.cargo)) || s.empleados[0] || {}).id };
   E.modal({
     title: c.id ? c.nombre : 'Nuevo centro productivo',
     body: `${E.fld('c-n', 'Nombre', E.inp('c-n', `value="${esc(c.nombre)}" placeholder="Ej. Sede de terminado"`))}${E.fld('c-d', 'Dirección', E.inp('c-d', `value="${esc(c.dir || '')}"`))}${E.fld('c-r', 'Responsable', E.sel('c-r', s.empleados.map(e => [e.id, `${e.nombre} · ${e.cargo}`]), c.resp))}`,
     onOk: f => {
       const n = E.v(f, 'c-n').trim(); if (!n) throw Error('Escribe el nombre del centro.');
       const d = { nombre: n, dir: E.v(f, 'c-d').trim(), resp: E.v(f, 'c-r') };
-      if (c.id) Object.assign(c, d); else { d.id = 'CT' + (s.centros.length + 1); s.centros.push(d); }
+      if (c.id) Object.assign(c, d); else { d.id = E.nid(s.centros, 'CT', 0); s.centros.push(d); }
       E.emit('centros', `Centro ${n} ${c.id ? 'actualizado' : 'creado'}`, ['produccion', 'gastos']);
     }
   });

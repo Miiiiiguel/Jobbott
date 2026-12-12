@@ -43,7 +43,7 @@ E.acts['em-ver'] = b => {
   });
 };
 E.acts['em-ed'] = b => {
-  const s = E.S, e = b.dataset.id ? sv.emp(b.dataset.id) : { nombre: '', cargo: '', loc: s.locs[0].id, pago: 'destajo', base: 0, activo: true };
+  const s = E.S, e = b.dataset.id ? sv.emp(b.dataset.id) : { nombre: '', cargo: '', loc: (s.locs[0] || {}).id || '', pago: s.locs.length ? 'destajo' : 'fijo', base: 0, activo: true };
   E.modal({
     title: e.id ? e.nombre : 'Nuevo empleado',
     body: `${E.fld('e-n', 'Nombre completo', E.inp('e-n', `value="${esc(e.nombre)}"`))}<div class="g2">${E.fld('e-c', 'Cargo', E.inp('e-c', `value="${esc(e.cargo)}"`))}${E.fld('e-ct', 'Área donde trabaja', E.sel('e-ct', [['', 'Administración'], ...s.locs.map(l => [l.id, `${l.n} · ${(sv.centro(l.centro) || {}).nombre || ''}`])], e.loc || ''))}${E.fld('e-p', 'Forma de pago', E.sel('e-p', [['destajo', 'Destajo por par'], ['fijo', 'Salario fijo']], e.pago))}${E.fld('e-b', 'Salario mensual (si es fijo)', E.inp('e-b', `type="number" min="0" value="${e.base || 0}"`))}${E.fld('e-a', 'Estado', E.sel('e-a', [['1', 'Activo'], ['0', 'Retirado']], e.activo === false ? '0' : '1'))}</div>`,
@@ -51,7 +51,7 @@ E.acts['em-ed'] = b => {
       const n = E.v(f, 'e-n').trim(); if (!n) throw Error('Escribe el nombre.');
       const d = { nombre: n, cargo: E.v(f, 'e-c').trim() || 'Operario', loc: E.v(f, 'e-ct') || null, pago: E.v(f, 'e-p'), base: E.nv(f, 'e-b'), activo: E.v(f, 'e-a') === '1' };
       if (d.pago === 'fijo' && !d.base) throw Error('Escribe el salario mensual.');
-      if (e.id) Object.assign(e, d); else { d.id = 'E' + String(s.empleados.length + 1).padStart(2, '0'); s.empleados.push(d); }
+      if (e.id) Object.assign(e, d); else { d.id = E.nid(s.empleados, 'E'); s.empleados.push(d); }
       E.emit('nomina', `Empleado ${n} ${e.id ? 'actualizado' : 'creado'}`, d.loc ? ['centros', 'produccion'] : []);
     }
   });
@@ -153,6 +153,18 @@ E.acts['doc-ver'] = b => {
       : att.subiendo ? '<p class="note">Subiendo a la nube…</p>'
       : att.img && /^data:image\//.test(att.img) ? `<img src="${esc(att.img)}" alt="${esc(att.doc)}" style="max-width:100%;border-radius:10px">`
       : `<p class="note">${E.nube && E.nube.disponible ? 'Este adjunto se registró en la demostración: el archivo quedó solo en el equipo donde se subió.' : 'En la demostración solo se guardan las fotos pequeñas. En la versión con cuentas, cada archivo se guarda completo en la nube.'}</p>`);
+  } else if (sv.trf && sv.trf(id)) {
+    const t = sv.trf(id), ms = s.movs.filter(m => m.doc === id);
+    const est = { pendiente: ['warn', 'Por aceptar'], aceptada: ['ok', 'Aceptada'], rechazada: ['bad', 'Rechazada'], anulada: ['', 'Anulada'] }[t.estado] || ['', t.estado];
+    title = 'Nota de transferencia';
+    body = docHead(title, id, t.f, `<span class="tag ${est[0]}">${est[1]}</span>`)
+      + `<div class="pl"><span>Sale de</span><b>${esc(sv.ctaName(t.de))}</b></div><div class="pl"><span>Entra a</span><b>${esc(sv.ctaName(t.a))}</b></div>`
+      + `<div class="pl"><span>La envió</span><b>${esc(t.porN || (t.por ? sv.trfNombre(t.por) : 'Gerencia'))} · ${E.fdate(t.f)} ${esc(t.h || '')}</b></div><div class="pl"><span>La acepta</span><b>${esc(sv.trfNombre(t.recibe))}</b></div>`
+      + (t.estado !== 'pendiente' ? `<div class="pl"><span>${est[1]}</span><b>${esc(t.quienN || (t.quien ? sv.trfNombre(t.quien) : 'Gerencia'))} · ${E.fdate(t.fin)} ${esc(t.hfin || '')}</b></div>` : '')
+      + (t.motivo ? `<div class="pl"><span>Motivo</span><b>${esc(t.motivo)}</b></div>` : '')
+      + `<div class="pl tot"><span>Valor</span><b>${money(t.valor)}</b></div>`
+      + (ms.length ? E.table([{ h: 'Cuenta', f: m => esc(sv.ctaName(m.cta)) }, { h: 'Concepto', k: 'c' }, { h: 'Ingreso', n: 1, f: m => m.tipo === 'ingreso' ? money(m.v) : '' }, { h: 'Egreso', n: 1, f: m => m.tipo === 'egreso' ? money(m.v) : '' }], ms, { cls: '' }) : '')
+      + (t.estado === 'pendiente' && E.trfLista ? `<p class="note">El dinero va en camino: ya salió de ${esc(sv.ctaName(t.de))} y entra a ${esc(sv.ctaName(t.a))} cuando la acepten.</p>${E.trfLista([t])}` : '');
   } else {
     const ms = s.movs.filter(m => m.doc === id), k = s.kardex.filter(x => x.doc === id), a = s.archivos.find(x => x.doc === id);
     title = a ? a.tipo : 'Documento';

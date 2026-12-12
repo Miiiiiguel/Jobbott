@@ -172,6 +172,38 @@ E.pasosCard = () => {
   reciente = '';
   return html;
 };
+/* empresa nueva en la nube: lo que hay que llenar, en orden; cada paso se marca solo con los datos */
+const CONFIG = [
+  { k: 'nit', t: 'Datos de la empresa', d: 'NIT, IVA y prefijo de los vales.', b: 'Completar', ok: s => !!s.cfg.nit, run: () => { const c = $('#cfg'); if (c) c.click(); } },
+  { k: 'areas', t: 'Áreas de la planta', d: 'Corte, guarnición, montaje… por donde pasa el zapato.', b: 'Crear área', ok: s => s.locs.length > 0, a: 'ar-ed', m: 'centros' },
+  { k: 'destajo', t: 'Pagos al destajo', d: 'Lo que se paga por par en cada área.', b: 'Crear pago', ok: s => s.servicios.some(x => x.tipo === 'destajo'), a: 'srv-ed', m: 'productos', tab: ['prod', 'srv'] },
+  { k: 'insumos', t: 'Insumos', d: 'Cuero, suelas, hilos, cajas… con su costo y mínimo.', b: 'Crear insumo', ok: s => s.mp.length > 0, a: 'mp-ed', m: 'productos', tab: ['prod', 'ins'] },
+  { k: 'terceros', t: 'Proveedores y clientes', d: 'A quién le compras y a quién le vendes.', b: 'Crear', ok: s => s.terceros.some(t => t.tipo === 'proveedor') && s.terceros.some(t => t.tipo === 'cliente' && !/mostrador/i.test(t.nombre)), a: 'ter-ed', m: 'terceros', ds: s => ({ tipo: s.terceros.some(t => t.tipo === 'proveedor') ? 'cliente' : 'proveedor' }) },
+  { k: 'linea', t: 'Línea de producción', d: 'Las áreas en orden y lo que se paga en cada una.', b: 'Crear línea', ok: s => s.lineas.length > 0, a: 'ln-ed', m: 'productos', tab: ['prod', 'ln'] },
+  { k: 'refs', t: 'Referencias y plantillas', d: 'Cada modelo: precio, tallas, colores e insumos.', b: 'Crear referencia', ok: s => s.plantillas.length > 0, a: s => s.refs.length ? 'plt-ed' : 'ref-ed', m: 'productos', tab: ['prod', 'ref'] },
+  { k: 'gente', t: 'Empleados', d: 'Quién trabaja y en qué área.', b: 'Agregar', ok: s => s.empleados.length > 1, a: 'em-ed', m: 'nomina' },
+  { k: 'dinero', t: 'Dinero con que empiezas', d: 'Lo que hay hoy en la caja o en el banco.', b: 'Registrar', ok: s => s.movs.length > 0, a: 'mv-new', m: 'caja', ds: () => ({ tipo: 'ingreso', cta: 'caja' }) }
+];
+E.configCard = () => {
+  if (!(E.nube && E.nube.on) || E.rol() !== 'gerente' || E.pref.cfgOff) return '';
+  const s = E.S, ok = CONFIG.map(c => { try { return !!c.ok(s); } catch (e) { return false; } }), n = ok.filter(Boolean).length;
+  if (n === CONFIG.length) return '';
+  const sig = ok.indexOf(false);
+  return `<section class="pasos cfgc" id="configura" aria-labelledby="cf-t">
+    <header class="ps-h"><span class="ps-ring" role="img" aria-label="${n} de ${CONFIG.length} listos"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="tr" cx="20" cy="20" r="16"/><circle class="pr" cx="20" cy="20" r="16" pathLength="100" style="stroke-dasharray:${(n / CONFIG.length * 100).toFixed(1)} 100${n ? '' : ';opacity:0'}"/></svg><b aria-hidden="true">${n}/${CONFIG.length}</b></span>
+      <div class="ps-t"><p class="eyebrow"><i class="led" aria-hidden="true"></i>Empresa nueva</p><h3 id="cf-t">Configura ${esc(s.cfg.empresa)}</h3></div>
+      <button type="button" class="btn sm ghost" data-act="cfg-off">Ocultar</button><p class="note ps-d">Llena esto en orden y luego ya puedes comprar, producir y vender. Cada paso se marca solo.</p></header>
+    <ol class="ps-l">${CONFIG.map((c, i) => `<li data-k="${c.k}" class="${ok[i] ? 'ok' : ''}"><span class="ps-c" aria-hidden="true">${ok[i] ? svg(IC.ok, 16, 2.6) : i + 1}</span><div class="ps-x"><b>${ok[i] ? '<span class="sr">Listo: </span>' : ''}${esc(c.t)}</b><small>${esc(c.d)}</small></div><button type="button" class="btn sm${i === sig ? ' pri' : ' ghost'}" data-act="cfg-paso" data-k="${c.k}">${ok[i] ? 'Ver' : esc(c.b)}<span class="sr">: ${esc(c.t)}</span></button></li>`).join('')}</ol></section>`;
+};
+E.acts['cfg-paso'] = b => {
+  const c = CONFIG.find(x => x.k === b.dataset.k); if (!c) return;
+  const s = E.S, hecho = c.ok(s);
+  if (c.run) return c.run();
+  if (c.tab) E.ui[c.tab[0]] = c.tab[1];
+  if (hecho) return E.go(c.m);
+  E.hacer(typeof c.a === 'function' ? c.a(s) : c.a, c.m, c.ds ? c.ds(s) : {});
+};
+E.acts['cfg-off'] = () => { E.pref.cfgOff = 1; E.savePref(); E.refresh(); };
 /* marca un paso y, si la tarjeta está a la vista, la actualiza sin quitarle el foco a nadie */
 E.paso = k => {
   if (!PASOS[k]) return;

@@ -98,16 +98,16 @@ begin
   if r = 'gerente' then return null; end if;
   if op ? 't' then return 'Solo el gerente puede hacer esto.'; end if;
   if r = 'jefe' then
-    cmds := array['emit', 'planear', 'comprarFaltante', 'producirInsumo', 'reponer', 'escanear', 'ajuste', 'enviar', 'compra', 'abono', 'nomina'];
+    cmds := array['emit', 'planear', 'comprarFaltante', 'producirInsumo', 'reponer', 'escanear', 'ajuste', 'enviar', 'compra', 'abono', 'nomina', 'trasladoAceptar', 'trasladoDevolver'];
     cols := array['plantillas', 'lineas', 'refs', 'mp', 'servicios', 'pinsumos', 'unidades', 'presentaciones', 'locs', 'centros', 'empleados', 'terceros', 'archivos'];
   elsif r = 'operario' then
-    cmds := array['emit', 'escanear', 'reponer'];
+    cmds := array['emit', 'escanear', 'reponer', 'trasladoAceptar', 'trasladoDevolver'];
     cols := array[]::text[];
   elsif r = 'ventas' then
-    cmds := array['emit', 'venta', 'pedidoNuevo', 'pedidoCerrar', 'abono', 'cierre', 'manual', 'traslado'];
+    cmds := array['emit', 'venta', 'pedidoNuevo', 'pedidoCerrar', 'abono', 'cierre', 'manual', 'traslado', 'trasladoAceptar', 'trasladoDevolver'];
     cols := array['terceros', 'archivos', 'cajas', 'movs'];
   elsif r = 'admin' then
-    cmds := array['emit', 'abono', 'manual', 'traslado', 'cierre', 'gasto', 'nomina', 'compra', 'comprarFaltante', 'cerrarPeriodo', 'ajuste'];
+    cmds := array['emit', 'abono', 'manual', 'traslado', 'trasladoAceptar', 'trasladoDevolver', 'cierre', 'gasto', 'nomina', 'compra', 'comprarFaltante', 'cerrarPeriodo', 'ajuste'];
     cols := array['cajas', 'bancos', 'movs', 'terceros', 'empleados', 'servicios', 'archivos'];
   else
     return 'Rol desconocido.';
@@ -117,6 +117,14 @@ begin
     if not (f = any(cmds)) then return 'Tu rol no permite esta acción (' || coalesce(f, '?') || ').'; end if;
     if r = 'operario' and f = 'escanear' and emp is not null and coalesce(x->'a'->1->>'emp', '') <> emp then
       return 'Solo puedes escanear a tu nombre.';
+    end if;
+    -- transferencias: quedan a nombre de quien las envía, y solo la persona que recibe las acepta o devuelve
+    if f = 'traslado' and coalesce(x->'a'->0->>'por', '~') <> coalesce(emp, '') then
+      return 'La transferencia debe quedar a tu nombre: actualiza la app y vuelve a intentarlo.';
+    end if;
+    if f in ('trasladoAceptar', 'trasladoDevolver') then
+      if coalesce(emp, '') = '' then return 'Tu cuenta no está unida a tu nombre de empleado: pídele al gerente que la una para aceptar o devolver transferencias.'; end if;
+      if coalesce(x->'a'->0->>'quien', '') <> emp then return 'Solo puedes aceptar o devolver transferencias a tu nombre.'; end if;
     end if;
   end loop;
   for x in select * from jsonb_array_elements(coalesce(op->'p', '[]'::jsonb)) loop

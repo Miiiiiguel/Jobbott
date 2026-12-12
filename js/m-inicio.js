@@ -65,6 +65,8 @@ const pendientes = st => {
   const pag = sv.cxpDocs().filter(x => x.saldo > 0 && x.venc < hoy);
   if (pag.length) it.push(['warn', `${pag.length} pago${pag.length > 1 ? 's' : ''} a proveedores vencido${pag.length > 1 ? 's' : ''}: ${E.money(pag.reduce((a, x) => a + x.saldo, 0))}`, 'cuadres', irBtn('cuadres', 'cxp', 'Pagar', 'btn sm'), pag.length]);
   de('Caja').forEach(x => it.push(['bad', x[2], 'caja', `<button type="button" class="btn sm" data-go="caja">Ver caja</button>`]));
+  const porAceptar = E.trfMias ? E.trfMias() : [];
+  if (porAceptar.length) it.push(['warn', `${porAceptar.length === 1 ? 'Una transferencia espera' : porAceptar.length + ' transferencias esperan'} que la aceptes: ${E.money(porAceptar.reduce((a, t) => a + t.valor, 0))}`, E.puede('caja') ? 'caja' : 'inicio', E.puede('caja') ? `<button type="button" class="btn sm" data-go="caja">Ver y aceptar</button>` : `<button type="button" class="btn sm" data-act="trf-ok" data-id="${porAceptar[0].id}">Aceptar</button>`, porAceptar.length]);
   if (st.destajo > 0 && ((d >= 13 && d <= 16) || d >= 28 || d === 1)) it.push(['warn', `Fin de quincena: hay ${E.money(st.destajo)} de destajo por liquidar`, 'nomina', E.btn('no-new', 'Liquidar', 'sm')]);
   if (new Date().getHours() >= 16 && !s.cierres.some(c => c.f === hoy && c.caja === 'caja')) it.push(['', 'Al final del día: cerrar la caja general', 'caja', E.btn('cc-new', 'Cerrar caja', 'sm', 'data-caja="caja"')]);
   const ab = sv.periodoAbierto(), m0 = hoy.slice(0, 8) + '01';
@@ -131,13 +133,16 @@ E.mods.inicio = v => {
   const lx = lecturas(), cx = s.lotes.filter(l => !l.fin).length;
   const resumen = [E.puede('produccion') ? `<b>${cx} curva${cx === 1 ? '' : 's'}</b> en producción` : '', `<b>${pend.length} pendiente${pend.length === 1 ? '' : 's'}</b> por atender`, E.puede('cuadres') ? `<b>${E.mshort(st.cxc)}</b> por cobrar` : ''].filter(Boolean);
   const flecha = '<svg class="arr" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-  v.innerHTML = `<section class="hero" aria-labelledby="hero-t"><div class="hero-a"><p class="eyebrow"><i class="led" aria-hidden="true"></i>${saludo()} · ${esc(R.n)}</p><h2 class="hero-t" id="hero-t">¿Qué hacemos <em>hoy?</em></h2>
+  /* empresa nueva: primero se configura; los primeros pasos de aprendizaje aparecen al terminar */
+  const cfgCard = E.configCard ? E.configCard() : '';
+  const trfCard = E.trfCard ? E.trfCard() : '';
+  v.innerHTML = trfCard + cfgCard + `<section class="hero" aria-labelledby="hero-t"><div class="hero-a"><p class="eyebrow"><i class="led" aria-hidden="true"></i>${saludo()} · ${esc(R.n)}</p><h2 class="hero-t" id="hero-t">¿Qué hacemos <em>hoy?</em></h2>
       <p class="hero-p">Hay ${resumen.length > 2 ? resumen.slice(0, -1).join(', ') + ' y ' + resumen.slice(-1) : resumen.join(' y ')}. Escríbelo como se lo dirías a un compañero.</p>
       <form class="ask" id="ask"><span aria-hidden="true">${E.bot(28)}</span><input id="ask-q" autocomplete="off" placeholder="Escribe una pregunta o una tarea" aria-label="Pregúntale a Jobbott"><button class="btn pri" type="submit">Preguntar ${flecha}</button></form>
       <div class="askc">${(ASK[rol] || ASK.gerente).map(q => `<button type="button" class="sugc" data-act="asis-abrir" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>
       <div class="hero-b"><figure class="xv" aria-label="El zapato en vista explosionada con la producción de hoy en cada parte">${ZAPATO}<div class="scanl" aria-hidden="true"></div></figure>
       <div class="xcs">${PARTES.map((p, i) => `<button type="button" class="xc" style="--x:${p.x}%;--y:${p.y}%" title="${esc(p.n)}: ${esc(p.d)}" data-act="ir" data-m="produccion" data-tk="prd" data-tv="tab"><small><span class="n">0${i + 1}</span> · ${esc(p.n)}</small><b>${lx[p.k].c} curva${lx[p.k].c === 1 ? '' : 's'}</b><small>${lx[p.k].c ? `${E.int(lx[p.k].p)} pares` : 'sin carga'}</small><span class="sr">, ${esc(p.d)}. Ver en producción</span></button>`).join('')}</div></div></section>`
-    + (E.pasosCard ? E.pasosCard() : '')
+    + (E.pasosCard && !cfgCard ? E.pasosCard() : '')
     + (quick.length ? `<nav class="atajos" aria-label="Atajos"><p class="eyebrow">Atajos</p><div class="qk">${quick.map(([a, l, m, d]) => `<button type="button" class="qb g-${E.meta[m].g}" data-act="${a}" ${d || ''}>${E.tile(m, 34)}<span>${esc(l)}</span></button>`).join('')}</div></nav>` : '')
     + `<section class="pan rz"><header class="rz-h"><div><p class="eyebrow">Línea de producción y dinero · 08 estaciones</p><h3>La ruta del zapato y del dinero</h3><p class="note">Así se conecta todo: del pedido al insumo, del insumo al zapato, del zapato a la venta y de la venta al dinero. Toca una estación para entrar.</p></div></header>
       <ol class="stns">${ESTACIONES(st).map((x, i) => `<li>${irBtn(x.m, x.tv, `${E.tile(x.ic, 38)}<small>${String(i + 1).padStart(2, '0')} · ${esc(x.t)}</small><b>${esc(x.v)}</b><span>${esc(x.s)}</span>`, `stn g-${E.meta[x.m].g} ${x.c || ''}`)}</li>`).join('')}</ol>

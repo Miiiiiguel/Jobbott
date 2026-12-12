@@ -141,7 +141,7 @@ E.GUIA = {
   caja: {
     para: 'Una caja por persona: entradas, salidas, transferencias y [[cierre de caja|cierrecaja]].',
     pasos: [['Registra lo que entra y sale', 'Con su concepto. Las ventas y gastos de contado llegan solos.', A('mv-new', 'Entrada de dinero', 'data-tipo="ingreso"')],
-      ['Mueve dinero', 'Entre cajas, o consigna en el banco.', A('tr-new', 'Transferir')],
+      ['Mueve dinero', 'Entre cajas o al banco. Si va a la caja de otra persona, entra cuando ella la acepta en su equipo.', A('tr-new', 'Transferir')],
       ['Cierra el día', 'Cuenta el efectivo y el sistema muestra si sobra o falta.', A('cc-new', 'Cerrar caja')]],
     conecta: 'Recibe de Ventas, Cuadres y Gastos; pasa a Bancos.'
   },

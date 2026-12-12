@@ -19,7 +19,7 @@ E.mods.ventas = v => {
   const rows = s.ventas.slice().reverse().filter(x => match('ven', x.id + ' ' + sv.ter(x.cli).nombre + ' ' + (x.suc || '') + ' ' + (x.pedido || '')));
   const nped = s.pedidos.filter(p => p.estado === 'abierto').length;
   const [tabs, cur] = E.tabs('ven', [['fac', 'Facturas'], ['ped', `Pedidos de clientes${nped ? ' · ' + nped : ''}`], ...(E.catalogoTab ? [['cat', 'Catálogo']] : [])], 'fac');
-  v.innerHTML = E.head('ventas', E.btn('fv-new', 'Nueva venta', 'pri') + E.btn('pd-new', 'Nuevo pedido') + E.btn('fv-imp', 'Cargar ventas desde archivo'))
+  v.innerHTML = E.head('ventas', E.btn('fv-new', 'Nueva venta', 'pri') + E.btn('vale-ven', 'Vender por vale') + E.btn('pd-new', 'Nuevo pedido') + E.btn('fv-imp', 'Cargar ventas desde archivo'))
     + E.kpis([
       { l: 'Ventas, 30 días', v: E.mshort(st.ventas), s: 'antes de IVA', c: 'hi' },
       { l: 'Pares vendidos', v: E.int(st.paresVend), s: `${v30.length} facturas` },
@@ -35,7 +35,9 @@ E.mods.ventas = v => {
 
 const sucSel = (cli, val) => { const t = sv.ter(cli); return t && t.sucs && t.sucs.length ? E.sel('fv-s', [['', 'Sede principal'], ...t.sucs.map(x => [x.n, `${x.n} · ${x.ciudad}`])], val) : E.sel('fv-s', [['', 'Sede principal']], ''); };
 E.acts['fv-new'] = b => {
+  if (E.faltaProd('Nueva venta', 'Para vender')) return;
   const s = E.S, clis = s.terceros.filter(t => t.tipo === 'cliente');
+  if (!clis.length) { E.falta('Nueva venta', 'Primero crea el cliente a quien le vendes.', [['ter-ed', 'Nuevo cliente', 'data-tipo="cliente"']]); return; }
   /* si viene de un pedido, se carga lo que está listo en bodega para ese pedido */
   const pd = b && b.dataset && b.dataset.pedido ? sv.pedido(b.dataset.pedido) : null, cov = pd ? sv.cobertura()[pd.id] : null;
   const ap = sv.apartado(pd ? pd.id : null);
@@ -81,6 +83,85 @@ E.acts['fv-new'] = b => {
       form._items = items;
     },
     onOk: form => { sv.venta({ cli: E.v(form, 'fv-c'), suc: E.v(form, 'fv-s'), items: form._items(), ...pago(form), pedido: pd ? pd.id : null }); }
+  });
+};
+
+/* ================= VENDER POR VALE =================
+   Se escanea el QR del vale del lote: se ve de qué lote salió (referencia, color, quién lo hizo y cuándo)
+   y se descuenta par por par de ese mismo lote. La factura guarda el lote de cada par. */
+const quienesLote = l => [...new Set(l.hist.map(h => h.empFin || h.emp).filter(Boolean))].map(id => (sv.emp(id) || {}).nombre).filter(Boolean);
+E.acts['vale-ven'] = b => {
+  const s = E.S, clis = s.terceros.filter(t => t.tipo === 'cliente');
+  const conPares = l => l.fin && Object.values(sv.dispLote(l)).some(q => q > 0);
+  if (!s.lotes.some(conPares)) { E.falta('Vender por vale', s.lotes.some(l => !l.fin) ? 'Ningún lote ha terminado todavía. Cuando un lote pasa su última área en la planta, sus pares entran a bodega y su vale sirve para venderlo aquí.' : 'Todavía no hay lotes terminados con pares en bodega. Cuando un lote termina en la planta, su vale sirve para venderlo aquí, par por par.'); return; }
+  if (!clis.length) { E.falta('Vender por vale', 'Primero crea el cliente a quien le vendes.', [['ter-ed', 'Nuevo cliente', 'data-tipo="cliente"']]); return; }
+  const sel = {}, precio = {}, orden = [];
+  let parar = null;
+  E.modal({
+    title: 'Vender por vale', wide: true, ok: 'Facturar',
+    body: `<div class="scan"><div class="scanbox" id="vv-box">${E.icon('ventas', 34)}<span>QR</span></div><div style="display:grid;gap:8px">${E.fld('vv-id', 'Código del vale', `<input id="vv-id" name="vv-id" list="vv-l" autocomplete="off" placeholder="${esc(s.cfg.prefijo)}…#" spellcheck="false" enterkeyhint="go">`)}<datalist id="vv-l">${s.lotes.filter(conPares).slice(-80).reverse().map(l => `<option value="${esc(l.id)}">${esc(l.ref)} · ${esc(l.comb)}</option>`).join('')}</datalist>
+      <p class="note">Escanea el QR del vale que acompaña los pares, o escribe su código. Cada toque en una talla descuenta un par de ese lote.${E.hayCamaraQR() ? ' <button type="button" class="btn sm" id="vv-cam">Usar la cámara</button>' : ''}</p></div></div>
+      <p class="note" id="vv-msg" role="status"></p><div id="vv-lotes" style="display:grid;gap:10px"></div>
+      <div class="g2">${E.fld('fv-c', 'Cliente', E.sel('fv-c', clis.map(t => [t.id, t.nombre]), clis[0].id))}<label class="fld" for="fv-s"><span>Sucursal del cliente</span><span id="fv-sw">${sucSel(clis[0].id, '')}</span></label></div><p class="note" id="fv-cupo"></p>${pagoFields('contado')}<div class="sumline" id="vv-sum"></div>`,
+    onOpen: (form, w) => {
+      const msg = t => { form.querySelector('#vv-msg').textContent = t || ''; };
+      const draw = () => {
+        form.querySelector('#vv-lotes').innerHTML = orden.map(id => {
+          const l = sv.lote(id), r = sv.ref(l.ref), d = sv.dispLote(l), vend = sv.vendidoLote(id), q = sel[id], gente = quienesLote(l), pd = l.pedido && sv.pedido(l.pedido);
+          return `<div class="pan vv-lote" data-l="${esc(id)}" style="display:grid;gap:10px;padding:12px">
+            <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><b>Lote ${esc(id)}</b><br><span>${esc(l.ref)} · ${esc(r.nombre)}</span> ${E.comb(l.comb, true)}<p class="note" style="margin:4px 0 0">Terminado el ${E.fdate(l.fin)}${gente.length ? ' · lo hicieron ' + gente.map(esc).join(', ') : ''}${pd ? ` · era para el pedido ${esc(pd.id)} de ${esc(sv.ter(pd.cli).nombre)}` : ''}</p></div><button type="button" class="btn sm" data-quita="${esc(id)}">Quitar</button></div>
+            <div class="vv-tallas">${Object.keys(l.curva).map(t => { const n = q[t] || 0, quedan = (d[t] || 0) - n; return `<div class="vv-t${n ? ' on' : ''}"><button type="button" class="vv-mas" data-mas="${esc(id)}" data-t="${t}" ${quedan > 0 ? '' : 'disabled'} aria-label="Agregar un par talla ${t} del lote ${esc(id)}"><b>${t}</b><small>${quedan > 0 ? `quedan ${quedan}` : (vend[t] ? 'vendida' : 'no hay')}</small></button>${n ? `<span class="vv-n"><button type="button" data-menos="${esc(id)}" data-t="${t}" aria-label="Quitar un par talla ${t}">−</button><b>${n}</b></span>` : ''}</div>`; }).join('')}</div>
+            <label class="fld" style="max-width:220px"><span>Precio por par</span><input class="inp" type="number" min="0" data-pre="${esc(id)}" value="${precio[id]}"></label></div>`;
+        }).join('') || '<div class="empty">Escanea el primer vale.</div>';
+        sum();
+      };
+      const items = () => orden.flatMap(id => { const l = sv.lote(id); return Object.entries(sel[id]).filter(([, n]) => n > 0).map(([t, n]) => ({ ref: l.ref, comb: l.comb, talla: +t, cant: n, precio: +precio[id] || 0, lote: id })); });
+      const sum = () => {
+        const it = items(), pares = it.reduce((a, i) => a + i.cant, 0), sub = it.reduce((a, i) => a + i.cant * i.precio, 0), iva = Math.round(sub * s.cfg.iva / 100);
+        form.querySelector('#vv-sum').innerHTML = `<span>${pares} pares de ${new Set(it.map(i => i.lote)).size} lote${new Set(it.map(i => i.lote)).size === 1 ? '' : 's'}</span><span>Subtotal <b>${money(sub)}</b></span><span>IVA ${s.cfg.iva}% <b>${money(iva)}</b></span><span>Total <b>${money(sub + iva)}</b></span>`;
+        const c = sv.ter(E.v(form, 'fv-c')), deuda = s.ventas.filter(x => x.cli === c.id).reduce((a, x) => a + x.saldo, 0);
+        form.querySelector('#fv-cupo').textContent = c.cupo ? `Cupo ${money(c.cupo)} · debe ${money(deuda)} · disponible ${money(c.cupo - deuda)}` : 'Cliente de contado, sin cupo de crédito.';
+      };
+      /* un vale leído: si ya estaba, y le queda una sola talla, suma un par de esa talla */
+      const leer = txt => {
+        const id = String(txt || '').trim().toUpperCase(), l = sv.lote(id);
+        form.querySelector('#vv-id').value = '';
+        if (!id) return;
+        if (!l) return msg(`El código ${id} no corresponde a ningún vale.`);
+        if (!l.fin) return msg(`El lote ${id} todavía está en ${sv.estadoLote(l).loc.n}: sus pares aún no están en bodega.`);
+        const d = sv.dispLote(l);
+        if (!Object.values(d).some(q => q > 0)) return msg(`Del lote ${id} ya no quedan pares en bodega.`);
+        if (!sel[id]) { sel[id] = {}; precio[id] = sv.ref(l.ref).precio; orden.push(id); msg(`Lote ${id}: toca cada talla para descontar un par.`); }
+        else { const libres = Object.keys(d).filter(t => d[t] - (sel[id][t] || 0) > 0); if (libres.length === 1) { sel[id][libres[0]] = (sel[id][libres[0]] || 0) + 1; msg(`Un par más de talla ${libres[0]} del lote ${id}.`); } else msg(`El lote ${id} ya está en la lista: toca la talla.`); }
+        draw();
+        const el = form.querySelector(`[data-l="${CSS.escape(id)}"]`); if (el) el.scrollIntoView({ block: 'nearest' });
+      };
+      const inp = form.querySelector('#vv-id');
+      inp.addEventListener('change', () => leer(inp.value));
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); leer(inp.value); } });
+      form.addEventListener('click', e => {
+        const m = e.target.closest('[data-mas]'), r = e.target.closest('[data-menos]'), x = e.target.closest('[data-quita]');
+        if (m) { const id = m.dataset.mas, t = m.dataset.t; if ((sv.dispLote(id)[t] || 0) > (sel[id][t] || 0)) sel[id][t] = (sel[id][t] || 0) + 1; draw(); }
+        if (r) { const id = r.dataset.menos, t = r.dataset.t; sel[id][t] = Math.max(0, (sel[id][t] || 0) - 1); draw(); }
+        if (x) { const id = x.dataset.quita; delete sel[id]; delete precio[id]; orden.splice(orden.indexOf(id), 1); draw(); }
+      });
+      form.addEventListener('input', e => { if (e.target.dataset.pre) { precio[e.target.dataset.pre] = +e.target.value || 0; sum(); } });
+      form.addEventListener('change', e => { if (e.target.id === 'fv-c') { form.querySelector('#fv-sw').innerHTML = sucSel(e.target.value); sum(); } });
+      const cam = form.querySelector('#vv-cam');
+      if (cam) cam.addEventListener('click', async () => {
+        try { if (parar) parar(); parar = await E.leerQR(form.querySelector('#vv-box'), txt => { form.querySelector('#vv-box').innerHTML = E.icon('ventas', 34) + '<span>QR</span>'; leer(txt); }); }
+        catch (err) { form.querySelector('.err').textContent = 'La cámara no está disponible aquí. Escribe o elige el código del vale.'; }
+      });
+      new MutationObserver((mm, o) => { if (!document.body.contains(w)) { if (parar) parar(); o.disconnect(); } }).observe(document.querySelector('#modal-root'), { childList: true });
+      bindPago(form, sum);
+      if (b && b.dataset && b.dataset.id) leer(b.dataset.id); else draw();
+      form._items = items;
+    },
+    onOk: form => {
+      const it = form._items();
+      if (!it.length) throw Error('Escanea un vale y toca al menos una talla.');
+      sv.venta({ cli: E.v(form, 'fv-c'), suc: E.v(form, 'fv-s'), items: it, ...pago(form) });
+    }
   });
 };
 
@@ -176,7 +257,11 @@ E.mods.compras = v => {
 
 const openCompra = (pre = {}) => {
   const s = E.S, provs = s.terceros.filter(t => t.tipo === 'proveedor');
-  const lineHtml = (l = {}) => `<div class="ln" data-ln>${E.sel('', s.mp.filter(m => m.prov).map(m => [m.id, `${m.nombre} (${m.und})`]), l.mp, 'class="inp" data-k="mp" aria-label="Insumo"')}<input class="inp" data-k="cant" type="number" step="0.01" min="0" value="${l.cant ?? ''}" placeholder="Cantidad" aria-label="Cantidad"><input class="inp" data-k="costo" type="number" min="0" value="${l.costo ?? s.mp[0].costo}" aria-label="Costo unitario"><button type="button" class="x" data-rm aria-label="Quitar">×</button></div>`;
+  /* se compra todo insumo que no se produzca en la fábrica */
+  const compra = s.mp.filter(m => m.prov || !s.pinsumos.some(p => p.mp === m.id));
+  if (!provs.length) { E.falta('Nueva compra', 'Para registrar una compra, primero crea el proveedor a quien le compras.', [['ter-ed', 'Nuevo proveedor', 'data-tipo="proveedor"']]); return; }
+  if (!compra.length) { E.falta('Nueva compra', 'Para registrar una compra, primero crea los insumos que compras: cuero, suelas, hilos, cajas…', [['mp-ed', 'Nuevo insumo']]); return; }
+  const lineHtml = (l = {}) => `<div class="ln" data-ln>${E.sel('', compra.map(m => [m.id, `${m.nombre} (${m.und})`]), l.mp, 'class="inp" data-k="mp" aria-label="Insumo"')}<input class="inp" data-k="cant" type="number" step="0.01" min="0" value="${l.cant ?? ''}" placeholder="Cantidad" aria-label="Cantidad"><input class="inp" data-k="costo" type="number" min="0" value="${l.costo ?? (sv.mp(l.mp) || compra[0]).costo}" aria-label="Costo unitario"><button type="button" class="x" data-rm aria-label="Quitar">×</button></div>`;
   const sugFor = p => sv.sugerida().filter(x => x.prov === p);
   E.modal({
     title: pre.sug ? 'Compra sugerida' : 'Nueva compra', wide: true, ok: 'Registrar compra',
@@ -236,7 +321,7 @@ E.mods.terceros = v => {
 };
 
 E.acts['ter-ed'] = b => {
-  const s = E.S, t = b.dataset.id ? sv.ter(b.dataset.id) : { tipo: E.ui.ter || 'cliente', nombre: '', nit: '', ciudad: '', tel: '', cupo: 0 };
+  const s = E.S, t = b.dataset.id ? sv.ter(b.dataset.id) : { tipo: b.dataset.tipo || E.ui.ter || 'cliente', nombre: '', nit: '', ciudad: '', tel: '', cupo: 0 };
   E.modal({
     title: t.id ? t.nombre : 'Nuevo tercero',
     body: `<div class="g2">${E.fld('t-t', 'Tipo', E.sel('t-t', [['cliente', 'Cliente'], ['proveedor', 'Proveedor']], t.tipo))}${E.fld('t-nit', 'NIT o cédula', E.inp('t-nit', `value="${esc(t.nit)}"`))}</div>${E.fld('t-n', 'Razón social', E.inp('t-n', `value="${esc(t.nombre)}"`))}<div class="g2">${E.fld('t-c', 'Ciudad', E.inp('t-c', `value="${esc(t.ciudad)}"`))}${E.fld('t-tel', 'Teléfono', E.inp('t-tel', `type="tel" value="${esc(t.tel)}"`))}${E.fld('t-cu', 'Cupo de crédito (0 = solo contado)', E.inp('t-cu', `type="number" min="0" value="${t.cupo || 0}"`))}</div>${E.fld('t-su', 'Sucursales o puntos de venta, una por renglón: nombre · ciudad · dirección', `<textarea id="t-su" name="t-su" rows="3">${esc((t.sucs || []).map(x => [x.n, x.ciudad, x.dir].join(' · ')).join('\n'))}</textarea>`)}`,
@@ -244,7 +329,7 @@ E.acts['ter-ed'] = b => {
       const n = E.v(form, 't-n').trim(); if (!n) throw Error('Escribe la razón social.');
       const sucs = E.v(form, 't-su').split('\n').map(l => l.split(/·|\|/).map(x => x.trim())).filter(x => x[0]).map(([n2, ciudad = '', dir = '']) => ({ n: n2, ciudad, dir }));
       const d = { tipo: E.v(form, 't-t'), nombre: n, nit: E.v(form, 't-nit').trim(), ciudad: E.v(form, 't-c').trim(), tel: E.v(form, 't-tel').trim(), cupo: E.nv(form, 't-cu'), sucs };
-      if (t.id) Object.assign(t, d); else { d.id = (d.tipo === 'cliente' ? 'C' : 'P') + String(s.terceros.length + 1).padStart(2, '0'); s.terceros.push(d); }
+      if (t.id) Object.assign(t, d); else { d.id = E.nid(s.terceros, d.tipo === 'cliente' ? 'C' : 'P'); s.terceros.push(d); }
       E.emit('terceros', `${d.tipo === 'cliente' ? 'Cliente' : 'Proveedor'} ${n} ${t.id ? 'actualizado' : 'creado'}`, [d.tipo === 'cliente' ? 'ventas' : 'compras', 'cuadres']);
     }
   });

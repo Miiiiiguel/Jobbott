@@ -85,6 +85,7 @@ E.mods.produccion = v => {
 
 /* ================= PLANEAR ================= */
 E.acts['pl-new'] = b => {
+  if (E.faltaProd('Planear producción', 'Para planear producción')) return;
   const s = E.S, ds = (b && b.dataset) || {}, p0 = sv.pl(ds.pl || '') || s.plantillas[0], hoy = E.today();
   /* desde un pedido llegan las curvas que lo cubren, ya repartidas por combinación */
   const pre = ds.combs ? ds.combs.split('|').filter(c => p0.combs.includes(c)) : null, pd = ds.pedido ? sv.pedido(ds.pedido) : null;
@@ -242,7 +243,8 @@ E.acts['lote-ver'] = b => {
         { h: 'Estimado', n: 1, f: r => E.fdur(r.a.min) }, { h: 'Destajo', n: 1, f: r => r.h && r.h.val ? money(r.h.val) : '' }], rows, { cls: '' })}
       ${l.nov.length ? `<b>Novedades</b><ul class="conseq">${l.nov.map(n => `<li>${E.fdate(n.f)} ${esc(n.h)} · ${esc(n.txt)} (${E.lkDoc ? E.lkDoc(n.env) : esc(n.env)})</li>`).join('')}</ul>` : ''}
       <div class="sumline"><span>Insumos planeados <b>${money(l.cmp)}</b></span><span>Consumidos <b>${money(l.cons || 0)}</b></span><span>Destajo <b>${money(l.cmo)}</b></span><span>Costo por par hasta hoy <b>${money(((l.cons || 0) + l.cmo) / pc)}</b></span><span>Plantilla <b>${money(sv.costoPar(l.ref, l.comb))}</b></span>${l.fin && l.var != null ? `<span>Diferencia con el estándar <b style="color:var(--${l.var > 0 ? 'bad' : 'ok'})">${l.var > 0 ? '+' : ''}${money(l.var)}</b></span>` : ''}</div>
-      <div class="acts" style="justify-content:flex-end">${st.fin ? '' : `<button type="button" class="btn" data-act="rep-new" data-lote="${esc(l.id)}">Novedad de material</button><button type="button" class="btn pri" data-act="esc" data-id="${esc(l.id)}">Escanear</button>`}<button type="button" class="btn" data-act="vales" data-id="${esc(l.id)}">Ver vale</button></div>${E.hilo ? E.hilo(l.id) : ''}</div>`
+      ${st.fin ? (() => { const d = sv.dispLote(l), quedan = Object.values(d).reduce((a, q) => a + q, 0), vend = Object.values(sv.vendidoLote(l.id)).reduce((a, q) => a + q, 0), facts = E.S.ventas.filter(x => x.items.some(i => i.lote === l.id)); return `<div class="sumline"><span>De este lote quedan en bodega <b>${quedan}</b> pares${quedan ? ` (${Object.entries(d).filter(([, q]) => q).map(([t, q]) => `T${t}: ${q}`).join(', ')})` : ''}</span><span>Vendidos con su vale <b>${vend}</b>${facts.length ? ' en ' + facts.map(f => `<button type="button" class="chip g-com" data-act="doc-ver" data-id="${esc(f.id)}">${esc(f.id)}</button>`).join(' ') : ''}</span></div>`; })() : ''}
+      <div class="acts" style="justify-content:flex-end">${st.fin ? (E.puede('ventas') && Object.values(sv.dispLote(l)).some(q => q > 0) ? `<button type="button" class="btn pri" data-act="vale-ven" data-id="${esc(l.id)}">Vender de este lote</button>` : '') : `<button type="button" class="btn" data-act="rep-new" data-lote="${esc(l.id)}">Novedad de material</button><button type="button" class="btn pri" data-act="esc" data-id="${esc(l.id)}">Escanear</button>`}<button type="button" class="btn" data-act="vales" data-id="${esc(l.id)}">Ver vale</button></div>${E.hilo ? E.hilo(l.id) : ''}</div>`
   });
 };
 E.acts['pl-ver'] = b => {
@@ -262,6 +264,7 @@ E.acts['pl-ver'] = b => {
 E.acts['rep-new'] = b => {
   const s = E.S, act = s.lotes.filter(l => !l.fin), l0 = b && b.dataset && b.dataset.lote ? sv.lote(b.dataset.lote) : null;
   const areas = s.locs.filter(l => !l.bod && s.lineas.some(ln => ln.aut.some(a => a.loc === l.id)));
+  if (!areas.length) { if (!E.faltaProd('Novedad de material', 'Para reponer material a un área', 2)) E.falta('Novedad de material', 'Ninguna área tiene insumos autorizados todavía. Se autorizan en la línea de producción («Insumos autorizados por área») o al poner insumos en una plantilla.', [['go:productos', 'Ir a Productos']]); return; }
   const okA = x => areas.some(y => y.id === x), cur0 = l0 && !l0.fin ? l0.act[l0.paso].loc : null;
   const a0 = cur0 && okA(cur0) ? cur0 : ((l0 && l0.act.map(a => a.loc).find(okA)) || areas[0].id);
   E.modal({

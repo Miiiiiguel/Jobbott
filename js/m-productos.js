@@ -92,7 +92,7 @@ E.mods.productos = v => {
       { h: '', f: x => `<button type="button" class="btn sm" data-act="srv-ed" data-id="${esc(x.id)}">Editar</button>` }], s.servicios);
   } else {
     body = `<div class="row" style="margin-top:0"><div class="pan"><h3>Unidades de medida</h3><div class="mini big">${s.unidades.map(u => `<span>${esc(u)} <small>${s.mp.filter(m => m.und === u).length}</small></span>`).join('')}</div><button type="button" class="btn sm" data-act="und-new" style="margin-top:12px">+ Unidad</button><p class="note" style="margin-top:8px">«Paquete curva» es un paquete con lo justo para una curva completa, como las suelas o las plantillas de las 12 tallas.</p></div>
-      <div class="pan"><h3>Presentaciones</h3>${E.table([{ h: 'Presentación', k: 'n' }, { h: 'Pares', n: 1, k: 'pares' }, { h: 'Referencias', n: 1, f: p => s.refs.filter(r => r.pres === p.id).length }], s.presentaciones, { cls: '' })}<button type="button" class="btn sm" data-act="pres-new" style="margin-top:12px">+ Presentación</button><p class="note" style="margin-top:8px">Hoy todo se produce y se vende por par, por ejemplo ${esc(s.refs[0].id)}-Par.</p></div></div>`;
+      <div class="pan"><h3>Presentaciones</h3>${E.table([{ h: 'Presentación', k: 'n' }, { h: 'Pares', n: 1, k: 'pares' }, { h: 'Referencias', n: 1, f: p => s.refs.filter(r => r.pres === p.id).length }], s.presentaciones, { cls: '' })}<button type="button" class="btn sm" data-act="pres-new" style="margin-top:12px">+ Presentación</button><p class="note" style="margin-top:8px">Hoy todo se produce y se vende por par${s.refs.length ? `, por ejemplo ${esc(s.refs[0].id)}-Par` : ''}.</p></div></div>`;
   }
   v.innerHTML = E.head('productos', acts)
     + E.kpis([
@@ -123,9 +123,10 @@ E.acts['plt-ver'] = b => {
 /* ================= EDITAR PLANTILLA ================= */
 E.acts['plt-ed'] = b => {
   const s = E.S, p = b.dataset.id ? sv.pl(b.dataset.id) : null;
+  if (!p && E.faltaProd('Nueva plantilla', 'Para crear una plantilla de producción', 3)) return;
   const libres = s.refs.filter(r => !sv.plRef(r.id) || (p && r.id === p.ref));
   if (!p && !libres.length) { E.modal({ title: 'Nueva plantilla', ok: '', body: '<p class="md">Cada referencia ya tiene su plantilla. Crea primero una referencia nueva.</p><button type="button" class="btn pri" data-act="ref-ed">Nueva referencia</button>' }); return; }
-  const r0 = p ? p.ref : (b.dataset.ref || libres[0].id), ln0 = p ? p.linea : (sv.ref(r0).linea || s.lineas[0].id);
+  const r0 = p ? p.ref : (b.dataset.ref || libres[0].id), ln0 = p ? p.linea : ((sv.linea(sv.ref(r0).linea) && sv.ref(r0).linea) || s.lineas[0].id);
   const d = p || { nombre: `Plantilla ${r0}`, curvas: 6, curva: { 38: 1, 39: 2, 40: 3, 41: 3, 42: 2, 43: 1 }, combs: ['NEGRO-NEGRO-NEGRO-BLANCO'], act: [], gen: [], esp: [] };
   const genRow = (g = {}) => row('', [selK('mp', mpOpts(), g.mp, 'Insumo'), inpK('cant', g.cant ?? 1, 'Cantidad por curva'), selK('loc', locOpts(), g.loc, 'Área')]);
   const espRow = (e = {}) => row('ln5', [inpK('comb', e.comb || '', 'Combinación', 'list="plt-cl" placeholder="Combinación"'), selK('mp', mpOpts(), e.mp, 'Insumo'), inpK('cant', e.cant ?? 1, 'Cantidad por curva'), selK('loc', locOpts(), e.loc, 'Área')]);
@@ -160,14 +161,14 @@ E.acts['plt-ed'] = b => {
       if (!combs.length) throw Error('Escribe al menos una combinación.');
       const act = [...form.querySelectorAll('[data-act-l]')].filter(r => r.querySelector('input[type=checkbox]').checked).map(r => ({ loc: r.dataset.actL, min: Math.max(1, +r.querySelector('input[type=number]').value || 1) }));
       if (!act.length) throw Error('La plantilla necesita al menos un área.');
-      const gen = readRows(form, 'pt-gen').map(x => ({ mp: x.mp, cant: +x.cant, loc: x.loc })).filter(x => x.cant > 0);
-      const esp = readRows(form, 'pt-esp').map(x => ({ comb: x.comb.trim().toUpperCase().replace(/\s+/g, ''), mp: x.mp, cant: +x.cant, loc: x.loc })).filter(x => x.cant > 0);
+      const gen = readRows(form, 'pt-gen').map(x => ({ mp: x.mp, cant: +x.cant, loc: x.loc })).filter(x => x.mp && x.loc && x.cant > 0);
+      const esp = readRows(form, 'pt-esp').map(x => ({ comb: x.comb.trim().toUpperCase().replace(/\s+/g, ''), mp: x.mp, cant: +x.cant, loc: x.loc })).filter(x => x.mp && x.loc && x.cant > 0);
       const malas = esp.filter(x => !combs.includes(x.comb));
       if (malas.length) throw Error(`La combinación ${malas[0].comb || '(vacía)'} no está en la lista de combinaciones.`);
       const fuera = [...gen, ...esp].filter(x => !act.some(a => a.loc === x.loc));
       if (fuera.length) throw Error(`${sv.mp(fuera[0].mp).nombre} va en ${sv.loc(fuera[0].loc).n}, pero esa área no está en las actividades.`);
       const data = { ref, linea: E.v(form, 'pt-l'), nombre: E.v(form, 'pt-n').trim() || 'Plantilla ' + ref, curvas: Math.max(1, E.nv(form, 'pt-k')), curva, combs, act, gen, esp };
-      if (p) Object.assign(p, data); else { data.id = 'PL' + String(E.S.plantillas.length + 1).padStart(2, '0'); E.S.plantillas.push(data); }
+      if (p) Object.assign(p, data); else { data.id = E.nid(E.S.plantillas, 'PL'); E.S.plantillas.push(data); }
       const ln = sv.linea(data.linea);
       [...gen, ...esp].forEach(x => { if (!ln.aut.some(a => a.loc === x.loc && a.mp === x.mp)) ln.aut.push({ loc: x.loc, mp: x.mp }); });
       E.emit('productos', `Plantilla ${ref} ${p ? 'actualizada' : 'creada'}: ${combs.length} combinaciones, ${act.length} áreas, costo ${money(sv.costoPar(ref))} por par`, ['produccion', 'inventario', 'centros']);
@@ -177,30 +178,32 @@ E.acts['plt-ed'] = b => {
 
 /* ================= EDITAR LÍNEA ================= */
 E.acts['ln-ed'] = b => {
-  const s = E.S, ln = b.dataset.id ? sv.linea(b.dataset.id) : { nombre: '', desc: '', areas: ['L01', 'L06', 'L08', 'L09', 'L11'].filter(sv.loc), gen: [], serv: [], aut: [] };
+  if (!b.dataset.id && E.faltaProd('Nueva línea', 'Para crear una línea de producción', 1)) return;
+  const s = E.S, ln = b.dataset.id ? sv.linea(b.dataset.id) : { nombre: '', desc: '', areas: (d => d.length >= 3 ? d : s.locs.map(l => l.id))(['L01', 'L06', 'L08', 'L09', 'L11'].filter(sv.loc)), gen: [], serv: [], aut: [] };
   const areaRow = (a = '') => row('ln3', [selK('loc', locOpts(), a, 'Área'), `<span class="acts"><button type="button" class="btn sm" data-mv="up" aria-label="Subir">↑</button><button type="button" class="btn sm" data-mv="down" aria-label="Bajar">↓</button></span>`]);
   const genRow = (g = {}) => row('', [selK('mp', mpOpts(), g.mp, 'Insumo'), inpK('cant', g.cant ?? 1, 'Cantidad por curva'), selK('loc', locOpts(), g.loc, 'Área')]);
-  const srvRow = (x = {}) => row('ln3', [selK('s', s.servicios.filter(y => y.tipo === 'destajo').map(y => [y.id, `${y.id} · ${y.n} (${money(y.tarifa)}/par)`]), x.s, 'Servicio'), selK('loc', locOpts(), x.loc, 'Área')]);
+  const destajos = s.servicios.filter(y => y.tipo === 'destajo');
+  const srvRow = (x = {}) => row('ln3', [selK('s', destajos.map(y => [y.id, `${y.id} · ${y.n} (${money(y.tarifa)}/par)`]), x.s, 'Servicio'), selK('loc', locOpts(), x.loc, 'Área')]);
   const autRow = (a = {}) => row('ln3', [selK('loc', locOpts(), a.loc, 'Área'), selK('mp', mpOpts(), a.mp, 'Insumo')]);
   E.modal({
     title: ln.id ? `Línea ${ln.nombre}` : 'Nueva línea de producción', wide: true,
     body: `<div class="g2">${E.fld('ln-n', 'Nombre de la línea', E.inp('ln-n', `value="${esc(ln.nombre)}" placeholder="Ej. ESCOLAR"`))}${E.fld('ln-d', 'Para qué mercado', E.inp('ln-d', `value="${esc(ln.desc || '')}" placeholder="Ej. calzado para estudiantes"`))}</div>
       ${block('ln-ar', 'Áreas por donde pasa, en orden', 'Del corte al emplantillado. Usa las flechas para ordenar.', ln.areas.map(areaRow).join(''), 'Área')}
-      ${block('ln-ge', 'Insumos genéricos de la línea', 'Se usan en todos los zapatos de la línea, sin importar el color. Cantidad por curva.', ln.gen.map(genRow).join(''), 'Insumo genérico')}
-      ${block('ln-sv', 'Servicios asociados', 'Lo que se paga al destajo, por par, cuando el operario termina el área.', ln.serv.map(srvRow).join(''), 'Servicio')}
+      ${block('ln-ge', 'Insumos genéricos de la línea', 'Se usan en todos los zapatos de la línea, sin importar el color. Cantidad por curva.' + (s.mp.length ? '' : ' Puedes dejarlo vacío y agregarlos después de crear los insumos.'), ln.gen.map(genRow).join(''), 'Insumo genérico')}
+      ${block('ln-sv', 'Servicios asociados', 'Lo que se paga al destajo, por par, cuando el operario termina el área.' + (destajos.length ? '' : ' Aún no hay servicios de destajo: créalos en Productos, pestaña Servicios, con tipo «Pago al destajo».'), ln.serv.map(srvRow).join(''), 'Servicio')}
       ${block('ln-au', 'Insumos autorizados por área', 'Solo estos se pueden reponer en cada área cuando hay una novedad.', ln.aut.map(autRow).join(''), 'Insumo autorizado')}`,
     onOpen: form => bindRows(form, { 'ln-ar': areaRow, 'ln-ge': genRow, 'ln-sv': srvRow, 'ln-au': autRow }),
     onOk: form => {
       const n = E.v(form, 'ln-n').trim().toUpperCase(); if (!n) throw Error('Escribe el nombre de la línea.');
-      const areas = [...new Set(readRows(form, 'ln-ar').map(x => x.loc))]; if (!areas.length) throw Error('La línea necesita al menos un área.');
-      const gen = readRows(form, 'ln-ge').map(x => ({ mp: x.mp, cant: +x.cant, loc: x.loc })).filter(x => x.cant > 0);
-      const serv = readRows(form, 'ln-sv').map(x => ({ s: x.s, loc: x.loc }));
-      const aut = readRows(form, 'ln-au').map(x => ({ loc: x.loc, mp: x.mp })).filter((x, i, a) => a.findIndex(y => y.loc === x.loc && y.mp === x.mp) === i);
+      const areas = [...new Set(readRows(form, 'ln-ar').map(x => x.loc).filter(Boolean))]; if (!areas.length) throw Error('La línea necesita al menos un área.');
+      const gen = readRows(form, 'ln-ge').map(x => ({ mp: x.mp, cant: +x.cant, loc: x.loc })).filter(x => x.mp && x.loc && x.cant > 0);
+      const serv = readRows(form, 'ln-sv').map(x => ({ s: x.s, loc: x.loc })).filter(x => x.s && x.loc);
+      const aut = readRows(form, 'ln-au').map(x => ({ loc: x.loc, mp: x.mp })).filter(x => x.loc && x.mp).filter((x, i, a) => a.findIndex(y => y.loc === x.loc && y.mp === x.mp) === i);
       const fuera = [...gen, ...serv].find(x => !areas.includes(x.loc));
       if (fuera) throw Error(`${sv.loc(fuera.loc).n} tiene insumos o servicios, pero no está en las áreas de la línea.`);
       gen.forEach(x => { if (!aut.some(a => a.loc === x.loc && a.mp === x.mp)) aut.push({ loc: x.loc, mp: x.mp }); });
       const data = { nombre: n, desc: E.v(form, 'ln-d').trim(), areas, gen, serv, aut };
-      if (ln.id) Object.assign(ln, data); else { data.id = 'LN' + (s.lineas.length + 1); s.lineas.push(data); }
+      if (ln.id) Object.assign(ln, data); else { data.id = E.nid(s.lineas, 'LN', 0); s.lineas.push(data); }
       E.emit('productos', `Línea ${n} ${ln.id ? 'actualizada' : 'creada'}: ${areas.length} áreas, ${serv.length} servicios al destajo`, ['produccion', 'centros', 'nomina']);
     }
   });
@@ -208,7 +211,8 @@ E.acts['ln-ed'] = b => {
 
 /* ================= REFERENCIA, INSUMO Y SERVICIO ================= */
 E.acts['ref-ed'] = b => {
-  const s = E.S, r = b.dataset.id ? sv.ref(b.dataset.id) : { id: '', nombre: '', linea: s.lineas[0].id, pres: 'PAR', precio: 80000 };
+  if (!b.dataset.id && E.faltaProd('Nueva referencia', 'Para crear una referencia', 2)) return;
+  const s = E.S, r = b.dataset.id ? sv.ref(b.dataset.id) : { id: '', nombre: '', linea: s.lineas[0].id, pres: (s.presentaciones[0] || {}).id || 'PAR', precio: 80000 };
   E.modal({
     title: r.id ? `Referencia ${r.id}` : 'Nueva referencia',
     body: `<div class="g2">${E.fld('rf-id', 'Código', E.inp('rf-id', `value="${esc(r.id)}" ${r.id ? 'disabled' : 'placeholder="Ej. FIVEH042"'}`))}${E.fld('rf-n', 'Nombre', E.inp('rf-n', `value="${esc(r.nombre)}"`))}${E.fld('rf-l', 'Línea de producción', E.sel('rf-l', s.lineas.map(l => [l.id, l.nombre]), r.linea))}${E.fld('rf-pr', 'Presentación', E.sel('rf-pr', s.presentaciones.map(p => [p.id, p.n]), r.pres))}${E.fld('rf-p', 'Precio por par sin IVA', E.inp('rf-p', `type="number" min="0" value="${r.precio}"`))}</div><p class="note">Las fotos y videos de la referencia se suben en Archivos. La curva, las combinaciones y los insumos van en su plantilla de producción.</p>`,
@@ -224,14 +228,14 @@ E.acts['ref-ed'] = b => {
   });
 };
 E.acts['mp-ed'] = b => {
-  const s = E.S, m = b.dataset.id ? sv.mp(b.dataset.id) : { nombre: '', und: 'Unidad', costo: 0, min: 0, lote: 1, prov: s.terceros.find(t => t.tipo === 'proveedor').id };
+  const s = E.S, m = b.dataset.id ? sv.mp(b.dataset.id) : { nombre: '', und: 'Unidad', costo: 0, min: 0, lote: 1, prov: (s.terceros.find(t => t.tipo === 'proveedor') || {}).id || '' };
   E.modal({
     title: m.id ? `Insumo ${m.id}` : 'Nuevo insumo',
-    body: `${E.fld('m-n', 'Nombre', E.inp('m-n', `value="${esc(m.nombre)}"`))}<div class="g2">${E.fld('m-u', 'Unidad', E.sel('m-u', s.unidades, m.und))}${E.fld('m-c', 'Costo unitario', E.inp('m-c', `type="number" min="0" value="${m.costo}"`))}${E.fld('m-m', 'Existencia mínima', E.inp('m-m', `type="number" min="0" step="0.01" value="${m.min}"`))}${E.fld('m-l', 'Se compra de a', E.inp('m-l', `type="number" min="0.01" step="0.01" value="${m.lote || 1}"`))}${E.fld('m-p', 'Proveedor habitual', E.sel('m-p', [['', 'Se produce en la fábrica'], ...s.terceros.filter(t => t.tipo === 'proveedor').map(t => [t.id, t.nombre])], m.prov || ''))}</div>`,
+    body: `${E.fld('m-n', 'Nombre', E.inp('m-n', `value="${esc(m.nombre)}"`))}<div class="g2">${E.fld('m-u', 'Unidad', E.sel('m-u', s.unidades, m.und))}${E.fld('m-c', 'Costo unitario', E.inp('m-c', `type="number" min="0" value="${m.costo}"`))}${E.fld('m-m', 'Existencia mínima', E.inp('m-m', `type="number" min="0" step="0.01" value="${m.min}"`))}${E.fld('m-l', 'Se compra de a', E.inp('m-l', `type="number" min="0.01" step="0.01" value="${m.lote || 1}"`))}${E.fld('m-p', 'Proveedor habitual', E.sel('m-p', [['', 'Sin proveedor fijo o se produce aquí'], ...s.terceros.filter(t => t.tipo === 'proveedor').map(t => [t.id, t.nombre])], m.prov || ''))}</div>`,
     onOk: form => {
       const n = E.v(form, 'm-n').trim(); if (!n) throw Error('Escribe el nombre.');
       const d = { nombre: n, und: E.v(form, 'm-u'), costo: E.nv(form, 'm-c'), min: E.nv(form, 'm-m'), lote: E.nv(form, 'm-l') || 1, prov: E.v(form, 'm-p') || null };
-      if (m.id) Object.assign(m, d); else { d.id = 'I' + String(s.mp.length + 1).padStart(2, '0'); s.mp.push(d); }
+      if (m.id) Object.assign(m, d); else { d.id = E.nid(s.mp, 'I'); s.mp.push(d); }
       E.emit('productos', `Insumo ${n} ${m.id ? 'actualizado' : 'creado'}`, ['inventario', 'compras']);
     }
   });
@@ -256,7 +260,9 @@ E.acts['srv-ed'] = b => {
 
 /* ================= INSUMOS PRODUCIDOS ================= */
 E.acts['pi-prod'] = b => {
-  const p = E.S.pinsumos.find(x => x.id === b.dataset.id), out = sv.mp(p.mp);
+  const p = E.S.pinsumos.find(x => x.id === b.dataset.id);
+  if (!p) { E.falta('Producir insumo', 'Primero crea una plantilla de insumo producido: qué insumo sale y qué consume cada tanda.', [['pi-ed', 'Nueva plantilla de insumo']]); return; }
+  const out = sv.mp(p.mp);
   E.modal({
     title: p.nombre, ok: 'Producir',
     body: `${E.fld('pi-v', 'Tandas a producir', E.inp('pi-v', 'type="number" min="1" value="1"'))}<div id="pi-s"></div>`,
@@ -265,7 +271,10 @@ E.acts['pi-prod'] = b => {
   });
 };
 E.acts['pi-ed'] = b => {
-  const s = E.S, p = b.dataset.id ? s.pinsumos.find(x => x.id === b.dataset.id) : { nombre: '', mp: s.mp[0].id, cant: 1, loc: s.locs[0].id, ins: [], com: '' };
+  const s = E.S;
+  if (!b.dataset.id && !s.locs.length) { E.faltaProd('Nueva plantilla de insumo', 'Para producir un insumo en la fábrica', 1); return; }
+  if (!b.dataset.id && s.mp.length < 2) { E.falta('Nueva plantilla de insumo', 'Un insumo producido sale de otros insumos (por ejemplo, la suela pintada sale de la suela y la pintura). Crea primero al menos dos insumos: el que se produce y el que se consume.', [['mp-ed', 'Nuevo insumo']]); return; }
+  const p = b.dataset.id ? s.pinsumos.find(x => x.id === b.dataset.id) : { nombre: '', mp: s.mp[0].id, cant: 1, loc: s.locs[0].id, ins: [], com: '' };
   const insRow = (i = {}) => row('ln3', [selK('mp', mpOpts(), i.mp, 'Insumo'), inpK('cant', i.cant ?? 1, 'Cantidad por tanda')]);
   E.modal({
     title: p.id ? p.nombre : 'Nueva plantilla de insumo producido', wide: true,
@@ -274,16 +283,16 @@ E.acts['pi-ed'] = b => {
     onOpen: form => bindRows(form, { 'pe-i': insRow }),
     onOk: form => {
       const n = E.v(form, 'pe-n').trim(); if (!n) throw Error('Escribe el nombre.');
-      const ins = readRows(form, 'pe-i').map(x => ({ mp: x.mp, cant: +x.cant })).filter(x => x.cant > 0);
+      const ins = readRows(form, 'pe-i').map(x => ({ mp: x.mp, cant: +x.cant })).filter(x => x.mp && x.cant > 0);
       if (!ins.length) throw Error('Indica al menos un insumo que se consume.');
       if (ins.some(x => x.mp === E.v(form, 'pe-m'))) throw Error('El insumo producido no puede consumirse a sí mismo.');
       const d = { nombre: n, mp: E.v(form, 'pe-m'), cant: E.nv(form, 'pe-c'), loc: E.v(form, 'pe-l'), ins, com: E.v(form, 'pe-o').trim() };
       if (!(d.cant > 0)) throw Error('Escribe la cantidad por tanda.');
-      if (p.id) Object.assign(p, d); else { d.id = 'PI' + String(s.pinsumos.length + 1).padStart(2, '0'); s.pinsumos.push(d); const m = sv.mp(d.mp); if (m.prov) m.prov = null; }
+      if (p.id) Object.assign(p, d); else { d.id = E.nid(s.pinsumos, 'PI'); s.pinsumos.push(d); const m = sv.mp(d.mp); if (m.prov) m.prov = null; }
       E.emit('productos', `Plantilla de insumo ${n} ${p.id ? 'actualizada' : 'creada'}`, ['inventario']);
     }
   });
 };
 E.acts['und-new'] = () => E.modal({ title: 'Nueva unidad', body: E.fld('un-n', 'Nombre de la unidad', E.inp('un-n', 'placeholder="Ej. Rollo"')), onOk: f => { const n = E.v(f, 'un-n').trim(); if (!n) throw Error('Escribe la unidad.'); if (E.S.unidades.includes(n)) throw Error('Esa unidad ya existe.'); E.S.unidades.push(n); E.emit('productos', `Unidad ${n} creada`, ['inventario']); } });
-E.acts['pres-new'] = () => E.modal({ title: 'Nueva presentación', body: `<div class="g2">${E.fld('pr-n', 'Nombre', E.inp('pr-n', 'placeholder="Ej. Caja x 3"'))}${E.fld('pr-p', 'Pares', E.inp('pr-p', 'type="number" min="1" value="1"'))}</div>`, onOk: f => { const n = E.v(f, 'pr-n').trim(); if (!n) throw Error('Escribe el nombre.'); E.S.presentaciones.push({ id: 'PR' + (E.S.presentaciones.length + 1), n, pares: Math.max(1, E.nv(f, 'pr-p')) }); E.emit('productos', `Presentación ${n} creada`, ['ventas']); } });
+E.acts['pres-new'] = () => E.modal({ title: 'Nueva presentación', body: `<div class="g2">${E.fld('pr-n', 'Nombre', E.inp('pr-n', 'placeholder="Ej. Caja x 3"'))}${E.fld('pr-p', 'Pares', E.inp('pr-p', 'type="number" min="1" value="1"'))}</div>`, onOk: f => { const n = E.v(f, 'pr-n').trim(); if (!n) throw Error('Escribe el nombre.'); E.S.presentaciones.push({ id: E.nid(E.S.presentaciones, 'PR', 0), n, pares: Math.max(1, E.nv(f, 'pr-p')) }); E.emit('productos', `Presentación ${n} creada`, ['ventas']); } });
 }

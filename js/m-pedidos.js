@@ -63,7 +63,9 @@ E.pedidosProd = () => {
 
 /* ================= NUEVO PEDIDO ================= */
 E.acts['pd-new'] = b => {
+  if (E.faltaProd('Nuevo pedido de cliente', 'Para registrar pedidos')) return;
   const s = E.S, clis = s.terceros.filter(t => t.tipo === 'cliente' && t.id !== 'C05'), hoy = E.today();
+  if (!clis.length) { E.falta('Nuevo pedido de cliente', 'Primero crea el cliente que hace el pedido.', [['ter-ed', 'Nuevo cliente', 'data-tipo="cliente"']]); return; }
   const cli0 = (b && b.dataset && b.dataset.cli) || (clis[0] || {}).id;
   const sucSel = (cli, val) => { const t = sv.ter(cli); return E.sel('pd-s', [['', 'Sede principal'], ...((t && t.sucs) || []).map(x => [x.n, `${x.n} · ${x.ciudad}`])], val || ''); };
   const block = () => {

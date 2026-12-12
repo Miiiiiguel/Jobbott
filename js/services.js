@@ -31,7 +31,7 @@ sv.ctaMod = c => sv.isCaja(c) ? 'caja' : 'bancos';
 sv.ctas = () => [...S().cajas.map(c => [c.id, c.nombre]), ...S().bancos.map(b => [b.id, `${b.banco} ${b.numero}`])];
 sv.ctaName = id => (sv.ctas().find(c => c[0] === id) || [id, id])[1];
 sv.saldo = id => S().movs.reduce((a, m) => m.cta === id ? a + (m.tipo === 'ingreso' ? m.v : -m.v) : a, 0);
-const needFunds = (cta, v) => { if (sv.saldo(cta) < v) throw Error(`Saldo insuficiente en ${sv.ctaName(cta)}: hay ${money(sv.saldo(cta))}`); };
+const needFunds = (cta, v) => { if (sv.saldo(cta) < v) throw Error(`Saldo insuficiente en ${sv.ctaName(cta)}: hay ${money(sv.saldo(cta))}. Registra primero la entrada de dinero en Caja (o en Bancos), o elige otra cuenta${S().movs.length ? '' : ' o pago a crédito'}.`); };
 sv.mov = (cta, tipo, v, c, doc, mod, f) => { S().movs.push({ f: f || E.today(), cta, tipo, v: Math.round(v), c, doc, mod }); };
 sv.kdx = (item, nombre, tipo, cant, und, doc, f, saldo, bod) => S().kardex.push({ f: f || E.today(), item, nombre, tipo, cant: r3(cant), und, doc, saldo: r3(saldo), bod });
 sv.arch = (tipo, doc, mod, f, desc) => S().archivos.push({ id: next('AR'), f: f || E.today(), tipo, doc, mod, desc, auto: true });
@@ -217,6 +217,7 @@ sv.compra = ({ prov, items, forma, cta, plazo = 30, f, origen, pl }) => {
   items.forEach(i => {
     const m = sv.mp(i.mp), tot = Math.max(0, sv.stockTot(m.id));
     m.costo = Math.round((tot * m.costo + i.cant * i.costo) / (tot + i.cant)); /* costo promedio ponderado */
+    if (!m.prov && !s.pinsumos.some(x => x.mp === m.id)) m.prov = prov; /* aprende el proveedor habitual */
     sv.kdx(m.id, m.nombre, 'entrada', i.cant, m.und, id, f, addStk('BP', m.id, i.cant), 'BP');
   });
   s.compras.push({ id, f, prov, items, total, forma, cta: forma === 'contado' ? cta : null, saldo: forma === 'credito' ? total : 0, venc: E.addDays(f, forma === 'credito' ? +plazo : 0), origen: origen || null, pl: pl || null, plan: null });
@@ -252,14 +253,33 @@ sv.credito = (cli, valor = 0, excepto) => {
   if (libre < cupo * 0.15) return { k: 'warn', cupo, deuda, ped, libre, venc, t: `Alcanza justo: quedan ${m(libre)}`, d: det + '.' };
   return { k: 'ok', cupo, deuda, ped, libre, venc, t: `Crédito al día: quedan ${m(libre)}`, d: det + '.' };
 };
+/* trazabilidad por vale: lo que se vendió de cada lote y lo que de él sigue en bodega, por talla */
+sv.vendidoLote = id => { const o = {}; S().ventas.forEach(v => v.items.forEach(i => { if (i.lote === id) o[i.talla] = (o[i.talla] || 0) + i.cant; })); return o; };
+sv.dispLote = x => {
+  const l = typeof x === 'string' ? sv.lote(x) : x; if (!l || !l.fin) return {};
+  const v = sv.vendidoLote(l.id), o = {};
+  Object.entries(l.curva).forEach(([t, q]) => { o[t] = Math.max(0, Math.min(q - (v[t] || 0), S().pt[sv.ptKey(l.ref, l.comb, t)] || 0)); });
+  return o;
+};
 sv.venta = ({ cli, suc, items, forma, cta, plazo = 30, f, origen, pedido }) => {
   f = f || E.today();
   const s = S(), c = sv.ter(cli), pd = pedido ? sv.pedido(pedido) : null;
   if (!c) throw Error('Elige un cliente.');
   if (pedido && (!pd || pd.estado !== 'abierto')) throw Error(`El pedido ${pedido} no está abierto.`);
   if (pd && pd.cli !== cli) throw Error(`El pedido ${pd.id} es de ${sv.ter(pd.cli).nombre}: factúralo a ese cliente.`);
-  items = items.filter(i => +i.cant > 0).map(i => ({ ref: i.ref, comb: i.comb, talla: +i.talla, cant: Math.round(+i.cant), precio: Math.round(+i.precio) }));
+  items = items.filter(i => +i.cant > 0).map(i => ({ ref: i.ref, comb: i.comb, talla: +i.talla, cant: Math.round(+i.cant), precio: Math.round(+i.precio), ...(i.lote ? { lote: String(i.lote) } : {}) }));
   if (!items.length) throw Error('Escribe al menos un par en la curva de tallas.');
+  /* pares vendidos con su vale: deben salir de ese lote, ya terminado, y no pasar de lo que de él queda */
+  const porLote = {};
+  items.filter(i => i.lote).forEach(i => { const k = i.lote + '|' + i.talla; porLote[k] = (porLote[k] || 0) + i.cant; });
+  for (const k in porLote) {
+    const [lid, t] = k.split('|'), l = sv.lote(lid);
+    if (!l) throw Error(`No hay ningún vale con el código ${lid}.`);
+    if (!l.fin) throw Error(`El lote ${lid} todavía está en producción: aún no hay pares en bodega.`);
+    if (items.some(i => i.lote === lid && (i.ref !== l.ref || i.comb !== l.comb))) throw Error(`El lote ${lid} es de ${l.ref} ${l.comb}.`);
+    const q = sv.dispLote(l)[t] || 0;
+    if (porLote[k] > q) throw Error(`Del lote ${lid} quedan ${q} pares de talla ${t}, pides ${porLote[k]}.`);
+  }
   if (items.some(i => !sv.ref(i.ref))) throw Error('Hay una referencia que no existe.');
   const need = {};
   items.forEach(i => { const k = sv.ptKey(i.ref, i.comb, i.talla); need[k] = (need[k] || 0) + i.cant; });
@@ -408,16 +428,59 @@ sv.manual = ({ cta, tipo, valor, concepto, ter, f }) => {
   E.emit(mod, `${id} ${tipo === 'ingreso' ? 'entrada' : 'salida'} en ${sv.ctaName(cta)}: ${concepto} por ${money(valor)}`, ['ifinanciero', t ? 'terceros' : '', 'archivos'], f);
   return id;
 };
-sv.traslado = ({ de, a, valor, f }) => {
+/* transferencias a la caja de otra persona: el dinero sale ya del origen y queda "en camino"
+   hasta que la persona a cargo de la caja de destino lo acepta en su equipo; si lo rechaza, vuelve */
+sv.transferencias = () => S().transferencias || [];
+sv.trf = id => sv.transferencias().find(t => t.id === id);
+sv.trfRecibe = a => { const c = S().cajas.find(x => x.id === a); return c ? c.usuario || '' : null; };
+sv.trfPendientes = () => sv.transferencias().filter(t => t.estado === 'pendiente');
+sv.trfNombre = e => (e && (sv.emp(e) || {}).nombre) || 'la persona a cargo';
+sv.traslado = ({ de, a, valor, f, por, nombre }) => {
   f = f || E.today(); valor = Math.round(+valor);
   if (de === a) throw Error('El origen y el destino deben ser distintos.');
   if (!(valor > 0)) throw Error('Escribe un valor mayor que cero.');
+  if (!sv.ctas().some(c => c[0] === de) || !sv.ctas().some(c => c[0] === a)) throw Error('Elige de dónde sale y a dónde entra el dinero.');
   needFunds(de, valor);
   const id = next('TR');
+  /* quien registra la transferencia desde la app dice quién es (por); si la caja de destino es de otra persona, queda por aceptar */
+  const recibe = por === undefined ? null : sv.trfRecibe(a);
+  if (recibe && recibe !== (por || '')) {
+    if (!S().transferencias) S().transferencias = [];
+    S().transferencias.push({ id, f, h: E.silent ? '12:00' : E.hora(), de, a, valor, por: por || null, porN: nombre || '', recibe, estado: 'pendiente' });
+    sv.mov(de, 'egreso', valor, `Transferencia por aceptar a ${sv.ctaName(a)}`, id, sv.ctaMod(de), f);
+    sv.arch('Nota de transferencia', id, sv.ctaMod(de), f, `${sv.ctaName(de)} → ${sv.ctaName(a)} · ${money(valor)} · espera que ${sv.trfNombre(recibe)} la acepte`);
+    E.emit(sv.ctaMod(de), `Transferencia ${id} de ${money(valor)} a ${sv.ctaName(a)}: espera que ${sv.trfNombre(recibe)} la acepte`, [sv.ctaMod(a), 'archivos'], f);
+    return id;
+  }
   sv.mov(de, 'egreso', valor, `Transferencia a ${sv.ctaName(a)}`, id, sv.ctaMod(de), f);
   sv.mov(a, 'ingreso', valor, `Transferencia desde ${sv.ctaName(de)}`, id, sv.ctaMod(a), f);
   sv.arch('Nota de transferencia', id, sv.ctaMod(de), f, `${sv.ctaName(de)} → ${sv.ctaName(a)} · ${money(valor)}`);
   E.emit(sv.ctaMod(de), `Transferencia ${id} de ${money(valor)}: ${sv.ctaName(de)} → ${sv.ctaName(a)}`, [sv.ctaMod(a), 'archivos'], f);
+  return id;
+};
+const trfAbierta = id => {
+  const t = sv.trf(id);
+  if (!t) throw Error('No encontré esa transferencia.');
+  if (t.estado !== 'pendiente') throw Error(`La transferencia ${id} ya fue ${t.estado}.`);
+  return t;
+};
+/* quien: el empleado de la cuenta que acepta ('' cuando el gerente la acepta en nombre de la otra persona) */
+sv.trasladoAceptar = ({ id, quien = '', nombre = '' }) => {
+  const t = trfAbierta(id);
+  if (quien && quien !== t.recibe) throw Error(`Esta transferencia la acepta ${sv.trfNombre(t.recibe)}, desde su cuenta.`);
+  const f = E.today();
+  Object.assign(t, { estado: 'aceptada', fin: f, hfin: E.silent ? '12:00' : E.hora(), quien: quien || null, quienN: nombre || '' });
+  sv.mov(t.a, 'ingreso', t.valor, `Transferencia desde ${sv.ctaName(t.de)}`, id, sv.ctaMod(t.a), f);
+  E.emit(sv.ctaMod(t.a), `${nombre || sv.trfNombre(t.recibe)} aceptó la transferencia ${id}: entraron ${money(t.valor)} a ${sv.ctaName(t.a)}`, [sv.ctaMod(t.de), 'archivos'], f);
+};
+/* como: 'rechazo' (la persona que la recibe no la acepta) o 'anulo' (quien la envió la cancela); el dinero vuelve al origen */
+sv.trasladoDevolver = ({ id, quien = '', nombre = '', como = 'rechazo', motivo = '' }) => {
+  const t = trfAbierta(id), anula = como === 'anulo';
+  if (quien && quien !== (anula ? t.por : t.recibe)) throw Error(anula ? 'Solo quien envió la transferencia puede anularla.' : `Solo ${sv.trfNombre(t.recibe)} puede rechazar esta transferencia.`);
+  const f = E.today();
+  Object.assign(t, { estado: anula ? 'anulada' : 'rechazada', fin: f, hfin: E.silent ? '12:00' : E.hora(), quien: quien || null, quienN: nombre || '', motivo: String(motivo || '').slice(0, 140) });
+  sv.mov(t.de, 'ingreso', t.valor, `${anula ? 'Anulada' : 'Rechazada'} la transferencia a ${sv.ctaName(t.a)}${t.motivo ? ': ' + t.motivo : ''}`, id, sv.ctaMod(t.de), f);
+  E.emit(sv.ctaMod(t.de), `Transferencia ${id} ${anula ? 'anulada' : 'rechazada por ' + (nombre || sv.trfNombre(t.recibe))}: volvieron ${money(t.valor)} a ${sv.ctaName(t.de)}`, [sv.ctaMod(t.a), 'archivos'], f);
 };
 sv.cierre = ({ caja = 'caja', contado, f }) => {
   f = f || E.today();
@@ -709,7 +772,7 @@ sv.stats = () => {
     compras: sum(s.compras.filter(c => c.f > d30), c => c.total), gastos: sum(s.gastos.filter(g => g.f > d30), g => g.valor),
     cxc: sum(s.ventas, v => v.saldo), cxp: sum(s.compras, c => c.saldo) + sum(s.gastos, g => g.saldo || 0),
     vencCxc: sum(s.ventas.filter(v => v.saldo > 0 && v.venc < E.today()), v => v.saldo),
-    caja: sum(s.cajas, c => sv.saldo(c.id)), bancos: sum(s.bancos, b => sv.saldo(b.id)),
+    caja: sum(s.cajas, c => sv.saldo(c.id)), bancos: sum(s.bancos, b => sv.saldo(b.id)), transito: sum(sv.trfPendientes(), t => t.valor),
     ptPares: sum(Object.values(s.pt)), ptValor: sum(Object.entries(s.pt), ([k, q]) => { const [r, c] = k.split('|'); return q * costo(r, c); }),
     mpValor: sum(Object.values(s.stk), b => sum(Object.entries(b), ([mp, q]) => q * ((sv.mp(mp) || {}).costo || 0))),
     wipPares: sum(activos, l => l.pares), wipN: activos.length, wipValor: sum(activos, l => (l.cons || 0) + l.cmo), iva: sum(s.ventas, v => v.iva),

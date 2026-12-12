@@ -190,13 +190,54 @@ E.modal = ({ title, body, ok = 'Guardar', wide, onOk, onOpen, guard = true }) =>
   form.addEventListener('submit', e => {
     e.preventDefault();
     try { if (onOk && onOk(form) === false) return; close(); E.refresh(); }
-    catch (err) { form.querySelector('.err').textContent = err.message; }
+    catch (err) { form.querySelector('.err').textContent = err.message; errEnvio = err.message; }
   });
+  /* el error de guardar se quita apenas la persona corrige algo */
+  let errEnvio = '';
+  const limpiar = () => { const e = form.querySelector(':scope > .err'); if (errEnvio && e && e.textContent === errEnvio) e.textContent = ''; errEnvio = ''; };
+  form.addEventListener('input', limpiar); form.addEventListener('change', limpiar);
   if (onOpen) onOpen(form, w);
-  setTimeout(() => { const f = form.querySelector('input:not([type=hidden]),select,textarea') || w.querySelector('[data-x]'); if (f) f.focus(); }, 40);
+  setTimeout(() => { if (!w.isConnected || w.contains(document.activeElement) && document.activeElement !== w) return; const f = form.querySelector('input:not([type=hidden]),select,textarea') || w.querySelector('[data-x]'); if (f) f.focus(); }, 40);
   return { el: w, form, close };
 };
-E.confirm = (title, msg, okLabel, fn) => E.modal({ title, body: `<p style="margin:0">${msg}</p>`, ok: okLabel, onOk: () => { fn(); } });
+/* lector de QR con la cámara del equipo (si el navegador lo permite); devuelve con qué apagarla */
+E.hayCamaraQR = () => 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+E.leerQR = async (box, alLeer) => {
+  let stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  const vid = document.createElement('video'); vid.srcObject = stream; vid.playsInline = true; vid.muted = true; await vid.play();
+  box.innerHTML = ''; box.append(vid);
+  const det = new BarcodeDetector({ formats: ['qr_code'] }), parar = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+  const loop = async () => { if (!stream || !box.isConnected) return parar(); try { const r = await det.detect(vid); if (r[0]) { parar(); alLeer(r[0].rawValue); return; } } catch (e) { /* sigue intentando */ } requestAnimationFrame(loop); };
+  loop();
+  return parar;
+};
+/* código nuevo que no choca con uno que ya exista */
+E.nid = (lista, pref, pad = 2) => { const cod = n => pref + String(n).padStart(pad, '0'); let n = lista.length + 1; while (lista.some(x => x.id === cod(n))) n++; return cod(n); };
+/* cuando falta algo para poder hacer una acción (empresa recién creada): explica qué crear primero, con el botón para hacerlo */
+const MOD_ACT = { 'ar-ed': 'centros', 'ct-ed': 'centros', 'ln-ed': 'productos', 'ref-ed': 'productos', 'plt-ed': 'productos', 'mp-ed': 'productos', 'pi-ed': 'productos', 'srv-ed': 'productos', 'ter-ed': 'terceros', 'em-ed': 'nomina' };
+E.falta = (title, msg, pasos = []) => {
+  /* solo se ofrece el botón si el rol de la persona puede hacer ese paso */
+  const puede = act => { const m = act.startsWith('go:') ? act.slice(3) : MOD_ACT[act]; return !m || !E.puede || E.puede(m); };
+  const si = pasos.filter(([act]) => puede(act)), no = pasos.length && !si.length;
+  return E.modal({
+    title, ok: '',
+    body: `<p class="md" style="margin:0">${msg}</p>${no ? '<p class="note" style="margin:10px 0 0">Tu rol no tiene acceso a esa parte: pídeselo al gerente o al jefe de producción.</p>' : ''}${si.length ? `<div class="acts" style="margin-top:14px">${si.map(([act, label, extra = ''], i) => `<button type="button" class="btn ${i ? '' : 'pri'}" ${act.startsWith('go:') ? `data-go="${act.slice(3)}"` : `data-act="${act}" data-x`} ${extra}>${E.esc(label)}</button>`).join('')}</div>` : ''}`
+  });
+};
+/* lo que hay que configurar, en orden, para producir y vender; muestra el siguiente paso si falta alguno */
+const PASOS_PROD = [
+  ['locs', 'Áreas de la planta', 'corte, guarnición, montaje…', 'ar-ed', 'Nueva área'],
+  ['lineas', 'Línea de producción', 'las áreas por donde pasa el zapato, en orden', 'ln-ed', 'Nueva línea'],
+  ['refs', 'Referencia', 'el modelo de zapato con su precio', 'ref-ed', 'Nueva referencia'],
+  ['plantillas', 'Plantilla de producción', 'curva de tallas, colores e insumos de la referencia', 'plt-ed', 'Nueva plantilla']];
+E.faltaProd = (title, para, hasta = 4) => {
+  const s = E.S, pasos = PASOS_PROD.slice(0, hasta), i = pasos.findIndex(p => !(s[p[0]] || []).length);
+  if (i < 0) return false;
+  const lista = pasos.map((p, k) => `<li class="${k < i ? 'ok' : k === i ? 'ya' : ''}"><b>${p[1]}</b><span>${k < i ? 'Listo' : p[2]}</span></li>`).join('');
+  E.falta(title, `${para}, primero falta un paso: <b>${pasos[i][1].toLowerCase()}</b>.</p><ol class="pasosf">${lista}</ol><p class="note" style="margin:0">Cada paso toma un minuto. Al terminar uno, vuelve aquí y sigue con el siguiente.`, [[pasos[i][3], pasos[i][4]]]);
+  return true;
+};
+E.confirm = (title, msg, okLabel, fn) =>E.modal({ title, body: `<p style="margin:0">${msg}</p>`, ok: okLabel, onOk: () => { fn(); } });
 
 /* ---------- bus de conexiones ---------- */
 E.emit = (mod, txt, fx = [], f) => {
@@ -240,6 +281,7 @@ E.reset = () => { E.S = E.seed(); E.save(); E.refresh(); };
 E.current = () => { const h = location.hash.slice(1); return E.meta[h] ? h : 'inicio'; };
 E.go = id => { if (location.hash.slice(1) !== id) location.hash = id; else E.refresh(); };
 E.refresh = () => {
+  if (!E.S) return; /* todavía en la entrada: no hay empresa que pintar */
   const id = E.current(), m = E.meta[id], v = $('#view');
   document.querySelectorAll('.ni').forEach(a => { if (a.dataset.id === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('#ttl').textContent = m.t;
@@ -327,7 +369,7 @@ document.addEventListener('click', e => {
     return;
   }
   const a = e.target.closest('[data-act]');
-  if (a && E.acts[a.dataset.act]) { e.preventDefault(); try { E.acts[a.dataset.act](a); } catch (err) { console.error(err); } return; }
+  if (a && E.acts[a.dataset.act]) { e.preventDefault(); try { E.acts[a.dataset.act](a); } catch (err) { console.error(err); try { E.falta('No se pudo abrir', 'Esta ventana no se pudo abrir. Recarga la página e inténtalo otra vez; si sigue pasando, cuéntale a Jobbott qué estabas haciendo.'); } catch (e2) { /* nada más que hacer */ } } return; }
   /* toda la fila abre su detalle, como el botón Ver de la fila */
   const tr = e.target.closest('table.t tbody tr');
   if (tr && !e.target.closest('a,button,input,select,textarea,label,summary') && !String(getSelection() || '')) {

@@ -14,6 +14,21 @@ const porOrigen = (cta, tipo) => {
 };
 const flow = (id, t, d) => E.S.movs.filter(m => m.cta === id && m.tipo === t && m.f > d && m.doc !== 'SI').reduce((a, m) => a + m.v, 0);
 
+/* lo disponible en la cuenta elegida, en vivo: si el valor no alcanza, se dice de una vez (y al guardar no deja) */
+const saldoVivo = (f, ctaId, valId, despuesDe, aplica = () => true) => {
+  const box = document.createElement('p'); box.className = 'note dispo'; box.setAttribute('aria-live', 'polite');
+  const fld = f.querySelector('#' + despuesDe); (fld.closest('.g2') || fld.closest('label') || fld).after(box);
+  const d = () => {
+    if (!aplica()) { box.hidden = true; return; }
+    const c = E.v(f, ctaId), disp = sv.saldo(c), v = E.nv(f, valId); box.hidden = false;
+    box.innerHTML = v > disp ? `<b style="color:var(--bad)">No alcanza: en ${esc(sv.ctaName(c))} hay ${money(disp)} y quieres sacar ${money(v)}.</b> Registra primero la entrada de ese dinero, elige otra cuenta${f.querySelector('#g-f') ? ' o déjalo a crédito' : ''}.` : `Disponible en ${esc(sv.ctaName(c))}: <b>${money(disp)}</b>`;
+  };
+  f.addEventListener('input', d); f.addEventListener('change', d); d();
+  return d;
+};
+/* la caja de quien está usando la app (en la nube), si tiene una */
+const miCaja = () => { const y = E.quienSoy(), c = y.emp && E.S.cajas.find(x => x.usuario === y.emp); return c ? c.id : 'caja'; };
+
 /* ================= CAJA ================= */
 E.mods.caja = v => {
   const s = E.S, hoy = E.today(), d30 = sv.desde(30), st = sv.stats();
@@ -41,7 +56,9 @@ E.mods.caja = v => {
       { h: '', f: c => `<span class="acts"><button type="button" class="btn sm" data-tabk="caja" data-tab="${c.id}">Ver</button><button type="button" class="btn sm" data-act="cj-ed" data-id="${c.id}">Editar</button></span>` }], s.cajas)
       + `<div class="sec"><h3>Cierres y arqueos</h3>${E.table([{ h: 'Cierre', f: c => `<button type="button" class="lk" data-act="doc-ver" data-id="${c.id}">${c.id}</button>` }, { h: 'Fecha', f: c => `${E.fdate(c.f)} ${esc(c.h)}` }, { h: 'Caja', f: c => esc(sv.ctaName(c.caja)) }, { h: 'Sistema', n: 1, f: c => money(c.sis) }, { h: 'Contado', n: 1, f: c => money(c.contado) }, { h: 'Diferencia', n: 1, f: c => c.dif ? `<b style="color:${c.dif < 0 ? 'var(--bad)' : 'var(--ok)'}">${money(c.dif)}</b>` : 'cuadra' }], s.cierres.slice().reverse())}</div>`;
   }
-  v.innerHTML = E.head('caja', acts) + E.kpis(kp) + `<div class="sec">${tabs}${body}</div>`;
+  const y = quienSoy(), enCamino = sv.trfPendientes().filter(t => { const r = trfRol(t); return r.recibe || r.envia || r.gerente || E.rol() === 'admin'; });
+  const camino = enCamino.length ? `<section class="sec pan trfc" aria-labelledby="trf-h"><h3 id="trf-h">Dinero en camino: ${enCamino.length} por aceptar</h3><p class="note">Ya salió de la caja de origen y entra a la de destino cuando la persona a cargo la acepta${y.nube ? ' desde su cuenta' : ''}. Si la rechaza, vuelve.</p>${E.trfLista(enCamino)}</section>` : '';
+  v.innerHTML = E.head('caja', acts) + camino + E.kpis(kp) + `<div class="sec">${tabs}${body}</div>`;
 };
 E.acts['cj-ed'] = b => {
   const s = E.S, c = b.dataset.id ? s.cajas.find(x => x.id === b.dataset.id) : { nombre: '', usuario: s.empleados[0].id };
@@ -51,7 +68,7 @@ E.acts['cj-ed'] = b => {
     onOk: f => {
       const n = E.v(f, 'cj-n').trim(); if (!n) throw Error('Escribe el nombre de la caja.');
       if (c.id) Object.assign(c, { nombre: n, usuario: E.v(f, 'cj-u') });
-      else { const id = 'CJ' + (s.cajas.length + 1); s.cajas.push({ id, nombre: n, usuario: E.v(f, 'cj-u') }); const si = E.nv(f, 'cj-s'); if (si > 0) sv.mov(id, 'ingreso', si, 'Base inicial', 'SI', 'caja'); E.ui.caja = id; }
+      else { const id = E.nid(s.cajas, 'CJ', 0); s.cajas.push({ id, nombre: n, usuario: E.v(f, 'cj-u') }); const si = E.nv(f, 'cj-s'); if (si > 0) sv.mov(id, 'ingreso', si, 'Base inicial', 'SI', 'caja'); E.ui.caja = id; }
       E.emit('caja', `Caja ${n} ${c.id ? 'actualizada' : 'creada'} para ${sv.emp(E.v(f, 'cj-u')).nombre}`, ['bancos', 'ifinanciero']);
     }
   });
@@ -61,23 +78,101 @@ E.acts['mv-new'] = b => {
   E.modal({
     title: tipo === 'ingreso' ? 'Entrada de dinero' : 'Salida de dinero',
     body: `<div class="g2">${E.fld('mv-c', 'Cuenta', E.sel('mv-c', sv.ctas(), b.dataset.cta || 'caja'))}${E.fld('mv-v', 'Valor', E.inp('mv-v', 'type="number" min="0" inputmode="numeric"'))}</div>${E.fld('mv-t', 'Concepto', E.inp('mv-t', `placeholder="${tipo === 'ingreso' ? 'Ej. venta de retal de sintético' : 'Ej. anticipo a mensajero'}"`))}${E.fld('mv-r', 'Tercero (opcional)', E.sel('mv-r', [['', 'Ninguno'], ...s.terceros.map(t => [t.id, t.nombre])], ''))}<p class="note">Para ventas, compras, gastos y nómina usa su módulo: así queda conectado con todo lo demás.</p>`,
+    onOpen: f => { if (tipo !== 'ingreso') saldoVivo(f, 'mv-c', 'mv-v', 'mv-c'); },
     onOk: f => sv.manual({ cta: E.v(f, 'mv-c'), tipo, valor: E.v(f, 'mv-v'), concepto: E.v(f, 'mv-t').trim(), ter: E.v(f, 'mv-r') })
   });
 };
+/* ---------- transferencias: la caja de otra persona recibe el dinero cuando esa persona lo acepta en su equipo ---------- */
+const normN = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+/* quién está usando la app; el gerente sin empleado unido se reconoce por su nombre (así su propia caja es suya) */
+const quienSoy = E.quienSoy = () => {
+  const N = E.nube;
+  if (!(N && N.on && N.yo)) return { emp: '', nombre: '', gerente: true, nube: false };
+  const g = N.yo.rol === 'gerente', n = N.yo.quien || '';
+  const emp = N.yo.emp || (g && n ? ((E.S.empleados || []).find(e => normN(e.nombre) === normN(n)) || {}).id || '' : '');
+  return { emp, nombre: n, gerente: g, nube: true };
+};
+/* qué puede hacer esta persona con una transferencia pendiente */
+const trfRol = t => {
+  const y = quienSoy();
+  if (!y.nube) return { recibe: true, prueba: true };
+  if (y.emp && y.emp === t.recibe) return { recibe: true };
+  if (y.emp && y.emp === t.por) return { envia: true };
+  if (y.gerente) return { gerente: true };
+  return {};
+};
+/* las que esperan que yo las acepte (el gerente ve todas: es quien responde por el dinero) */
+E.trfMias = () => sv.trfPendientes().filter(t => { const r = trfRol(t); return r.recibe || r.gerente; });
+const trfBotones = t => {
+  const r = trfRol(t), d = `data-id="${esc(t.id)}"`;
+  if (r.recibe) return E.btn('trf-ok', 'Aceptar', 'pri sm', d) + E.btn('trf-no', 'Rechazar', 'sm', d + ' data-como="rechazo"');
+  if (r.gerente) return E.btn('trf-ok', 'Aceptar', 'pri sm', d) + E.btn('trf-no', 'Anular', 'sm', d + ' data-como="anulo"');
+  if (r.envia) return E.btn('trf-no', 'Anular', 'sm', d + ' data-como="anulo"');
+  return '';
+};
+const trfFila = t => `<li class="trf"><div class="trf-v"><b>${money(t.valor)}</b><span class="tag warn">Por aceptar</span></div>
+  <p class="trf-r">${esc(sv.ctaName(t.de))} <span aria-hidden="true">→</span><span class="sr">a</span> <b>${esc(sv.ctaName(t.a))}</b></p>
+  <p class="note">La envió ${esc(t.porN || (t.por ? sv.trfNombre(t.por) : 'gerencia'))} el ${E.fdate(t.f)}, ${esc(t.h || '')} · ${trfRol(t).recibe && quienSoy().nube ? 'la aceptas tú' : 'la acepta ' + esc(sv.trfNombre(t.recibe))} · <button type="button" class="lk" data-act="doc-ver" data-id="${esc(t.id)}">${esc(t.id)}</button></p>
+  <div class="acts">${trfBotones(t)}</div></li>`;
+E.trfLista = lista => `<ul class="trfs">${lista.map(trfFila).join('')}</ul>`;
+/* tarjeta del inicio: dinero que me enviaron y espera que lo acepte */
+E.trfCard = () => {
+  const l = E.trfMias(); if (!l.length) return '';
+  const tot = l.reduce((a, t) => a + t.valor, 0), y = quienSoy();
+  return `<section class="pan trfc" id="por-aceptar" aria-labelledby="trfc-h"><h3 id="trfc-h">${y.nube && !y.gerente ? 'Te enviaron dinero' : 'Dinero por aceptar'}: ${money(tot)}</h3>
+    <p class="note">Acepta solo cuando el dinero ya esté en tus manos o en la cuenta. Mientras tanto no cuenta en ninguna caja: va en camino.${y.nube ? '' : ' Con cuentas en la nube, cada persona lo acepta desde su propio celular o computador.'}</p>${E.trfLista(l)}</section>`;
+};
+E.acts['trf-ok'] = b => {
+  const t = sv.trf(b.dataset.id); if (!t || t.estado !== 'pendiente') { E.aviso('Esa transferencia ya no está por aceptar.'); E.refresh(); return; }
+  const r = trfRol(t), y = quienSoy(), otro = r.gerente && t.recibe !== y.emp;
+  E.modal({
+    title: `Aceptar ${money(t.valor)}`, ok: 'Sí, ya lo recibí',
+    body: `<p class="md">${esc(sv.ctaName(t.de))} → <b>${esc(sv.ctaName(t.a))}</b></p><p class="note">Al aceptar, entran <b>${money(t.valor)}</b> a ${esc(sv.ctaName(t.a))}. Hazlo solo si el dinero ya ${otro ? `llegó a manos de ${esc(sv.trfNombre(t.recibe))}` : 'está en tus manos'}.</p>`,
+    onOk: () => sv.trasladoAceptar({ id: t.id, quien: r.recibe && y.emp === t.recibe ? y.emp : '', nombre: y.nombre })
+  });
+};
+E.acts['trf-no'] = b => {
+  const t = sv.trf(b.dataset.id); if (!t || t.estado !== 'pendiente') { E.aviso('Esa transferencia ya no está por aceptar.'); E.refresh(); return; }
+  const r = trfRol(t), y = quienSoy(), anula = b.dataset.como === 'anulo';
+  E.modal({
+    title: `${anula ? 'Anular' : 'Rechazar'} ${money(t.valor)}`, ok: anula ? 'Anular transferencia' : 'Rechazar',
+    body: `<p class="note">${anula ? 'La transferencia se cancela' : 'No la recibes'}: los <b>${money(t.valor)}</b> vuelven a ${esc(sv.ctaName(t.de))}.</p>${E.fld('trf-m', anula ? 'Por qué la anulas (opcional)' : 'Por qué la rechazas (opcional)', E.inp('trf-m', `maxlength="140" placeholder="${anula ? 'Ej. me equivoqué de caja' : 'Ej. no me llegó el dinero'}"`))}`,
+    onOk: f => sv.trasladoDevolver({ id: t.id, como: anula ? 'anulo' : 'rechazo', quien: (anula ? r.envia : r.recibe && !r.prueba) ? y.emp : '', nombre: y.nombre, motivo: E.v(f, 'trf-m').trim() })
+  });
+};
+/* de dónde puede sacar dinero cada persona: en la nube, ventas transfiere desde sus propias cajas */
+const misOrigenes = () => {
+  const y = quienSoy(), s = E.S, todas = sv.ctas();
+  if (!y.nube || y.gerente || !y.emp || E.rol() !== 'ventas') return todas;
+  const o = s.cajas.filter(c => c.usuario === y.emp).map(c => [c.id, c.nombre]);
+  return o.length ? o : todas;
+};
 E.acts['tr-new'] = b => {
-  const c = sv.ctas(), de = b.dataset.de || 'caja';
+  const c = sv.ctas(), orig = misOrigenes(), y = quienSoy();
+  const de = orig.some(x => x[0] === b.dataset.de) ? b.dataset.de : (orig.find(x => x[0] === 'caja') || orig[0])[0];
+  if (c.length < 2) return E.falta('Transferir dinero', 'Para transferir necesitas al menos dos cuentas: otra caja o un banco.', [['cj-ed', 'Crear una caja'], ['go:bancos', 'Crear una cuenta de banco']]);
   E.modal({
     title: 'Transferir dinero',
-    body: `<div class="g2">${E.fld('tr-d', 'Sale de', E.sel('tr-d', c, de))}${E.fld('tr-a', 'Entra a', E.sel('tr-a', c, (c.find(x => x[0] !== de) || c[0])[0]))}${E.fld('tr-v', 'Valor', E.inp('tr-v', 'type="number" min="0"'))}</div><p class="note" id="tr-s"></p><p class="note">Sirve para pasar efectivo entre cajas, consignar en el banco o surtir una caja desde el banco.</p>`,
-    onOpen: f => { const d = () => { f.querySelector('#tr-s').textContent = `Disponible en origen: ${money(sv.saldo(E.v(f, 'tr-d')))}`; }; f.querySelector('#tr-d').addEventListener('change', d); d(); },
-    onOk: f => sv.traslado({ de: E.v(f, 'tr-d'), a: E.v(f, 'tr-a'), valor: E.v(f, 'tr-v') })
+    body: `<div class="g2">${E.fld('tr-d', 'Sale de', E.sel('tr-d', orig, de))}${E.fld('tr-a', 'Entra a', E.sel('tr-a', c, (c.find(x => x[0] !== de) || c[0])[0]))}${E.fld('tr-v', 'Valor', E.inp('tr-v', 'type="number" min="0" inputmode="numeric"'))}</div><p class="note" id="tr-s" aria-live="polite"></p><p class="note" id="tr-q"></p>`,
+    onOpen: f => {
+      const d = () => {
+        const o = E.v(f, 'tr-d'), a = E.v(f, 'tr-a'), disp = sv.saldo(o), v = E.nv(f, 'tr-v'), rec = sv.trfRecibe(a);
+        const s1 = f.querySelector('#tr-s');
+        s1.innerHTML = v > disp ? `<b style="color:var(--bad)">No alcanza: en ${esc(sv.ctaName(o))} hay ${money(disp)}.</b>` : `Disponible en ${esc(sv.ctaName(o))}: <b>${money(disp)}</b>`;
+        f.querySelector('#tr-q').innerHTML = o === a ? 'Elige una cuenta de destino distinta.' : rec && rec !== y.emp
+          ? `La recibe <b>${esc(sv.trfNombre(rec))}</b>: el dinero sale ya de ${esc(sv.ctaName(o))} y entra a ${esc(sv.ctaName(a))} cuando esa persona la acepte en su cuenta. Si la rechaza, vuelve. Sirve también cuando entregas el efectivo en la mano.`
+          : `Entra de una vez a ${esc(sv.ctaName(a))}. Sirve para pasar efectivo entre tus cajas, consignar en el banco o surtir una caja desde el banco.`;
+      };
+      f.addEventListener('input', d); f.addEventListener('change', d); d();
+    },
+    onOk: f => sv.traslado({ de: E.v(f, 'tr-d'), a: E.v(f, 'tr-a'), valor: E.v(f, 'tr-v'), por: y.emp, nombre: y.nombre })
   });
 };
 E.acts['cc-new'] = b => {
   const den = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100], caja = (b && b.dataset.caja) || 'caja', sis = sv.saldo(caja);
   E.modal({
     title: `Cierre de ${sv.ctaName(caja)}`, ok: 'Cerrar caja',
-    body: `<p class="md">El sistema espera <b>${money(sis)}</b> en efectivo. Cuenta billetes y monedas:</p><div class="curva">${den.map(d => `<label>${E.mshort(d).replace(' mil', 'k')}<input type="number" min="0" data-d="${d}" value="0" aria-label="Cantidad de ${money(d)}"></label>`).join('')}</div><div class="sumline" id="cc-s"></div>`,
+    body: `${(() => { const p = sv.trfPendientes().filter(t => t.a === caja); return p.length ? `<p class="note warnbox">Hay ${p.length === 1 ? 'una transferencia' : p.length + ' transferencias'} por aceptar a esta caja por <b>${money(p.reduce((a, t) => a + t.valor, 0))}</b>. Si ya tienes ese dinero, acéptala antes de contar: mientras no la aceptes, el sistema no la cuenta.</p>` : ''; })()}<p class="md">El sistema espera <b>${money(sis)}</b> en efectivo. Cuenta billetes y monedas:</p><div class="curva">${den.map(d => `<label>${E.mshort(d).replace(' mil', 'k')}<input type="number" min="0" data-d="${d}" value="0" aria-label="Cantidad de ${money(d)}"></label>`).join('')}</div><div class="sumline" id="cc-s"></div>`,
     onOpen: f => {
       const tot = () => [...f.querySelectorAll('[data-d]')].reduce((a, i) => a + i.dataset.d * (+i.value || 0), 0);
       const d = () => { const t = tot(), dif = t - sis; f.querySelector('#cc-s').innerHTML = `<span>Contado <b>${money(t)}</b></span><span>Diferencia <b style="color:${dif < 0 ? 'var(--bad)' : dif > 0 ? 'var(--ok)' : 'inherit'}">${dif === 0 ? 'cuadra' : (dif > 0 ? '+' : '') + money(dif)}</b></span>`; };
@@ -108,7 +203,7 @@ E.acts['bc-ed'] = b => {
     onOk: f => {
       const n = E.v(f, 'b-n').trim(), u = E.v(f, 'b-u').trim(); if (!n || !/^\d{4}$/.test(u)) throw Error('Escribe el banco y los últimos 4 dígitos.');
       const d = { banco: n, tipo: E.v(f, 'b-t'), numero: '****' + u };
-      if (c.id) Object.assign(c, d); else { d.id = 'B' + (s.bancos.length + 1); s.bancos.push(d); const si = E.nv(f, 'b-s'); if (si > 0) sv.mov(d.id, 'ingreso', si, 'Saldo inicial', 'SI', 'bancos'); E.ui.bco = d.id; }
+      if (c.id) Object.assign(c, d); else { d.id = E.nid(s.bancos, 'B', 0); s.bancos.push(d); const si = E.nv(f, 'b-s'); if (si > 0) sv.mov(d.id, 'ingreso', si, 'Saldo inicial', 'SI', 'bancos'); E.ui.bco = d.id; }
       E.emit('bancos', `Cuenta ${n} ${d.numero} ${c.id ? 'actualizada' : 'creada'}`, ['caja', 'ifinanciero']);
     }
   });
@@ -165,8 +260,11 @@ E.acts['ga-new'] = () => {
   E.modal({
     title: 'Nuevo gasto',
     body: `<div class="g2">${E.fld('g-c', 'Servicio o rubro', E.sel('g-c', srv.map(x => [x.id, `${x.id} · ${x.n}`])))}${E.fld('g-v', 'Valor', E.inp('g-v', 'type="number" min="0"'))}</div>${E.fld('g-d', 'Descripción', E.inp('g-d', 'placeholder="Ej. flete de despacho a Medellín"'))}
-      <div class="g2">${E.fld('g-f', 'Forma de pago', E.sel('g-f', [['contado', 'Contado'], ['credito', 'Crédito']], 'contado'))}${E.fld('g-a', 'Pagado desde', E.sel('g-a', sv.ctas(), 'caja'), 'g-af')}${E.fld('g-p', 'Se le debe a', E.sel('g-p', s.terceros.filter(t => t.tipo === 'proveedor').map(t => [t.id, t.nombre])), 'g-pf')}${E.fld('g-pl', 'Plazo en días', E.inp('g-pl', 'type="number" min="1" value="30"'), 'g-pf')}${E.fld('g-ct', 'Centro de costo', E.sel('g-ct', [['', 'Administración general'], ...s.centros.map(c => [c.id, c.nombre])]))}</div>`,
-    onOpen: f => { const d = () => { const c = E.v(f, 'g-f') === 'contado'; f.querySelector('.g-af').style.display = c ? '' : 'none'; f.querySelectorAll('.g-pf').forEach(x => { x.style.display = c ? 'none' : ''; }); }; f.querySelector('#g-f').addEventListener('change', d); d(); },
+      <div class="g2">${E.fld('g-f', 'Forma de pago', E.sel('g-f', [['contado', 'Contado'], ['credito', 'Crédito']], 'contado'))}${E.fld('g-a', 'Pagado desde', E.sel('g-a', sv.ctas(), miCaja()), 'g-af')}${E.fld('g-p', 'Se le debe a', E.sel('g-p', s.terceros.filter(t => t.tipo === 'proveedor').map(t => [t.id, t.nombre])), 'g-pf')}${E.fld('g-pl', 'Plazo en días', E.inp('g-pl', 'type="number" min="1" value="30"'), 'g-pf')}${E.fld('g-ct', 'Centro de costo', E.sel('g-ct', [['', 'Administración general'], ...s.centros.map(c => [c.id, c.nombre])]))}</div>`,
+    onOpen: f => {
+      const vivo = saldoVivo(f, 'g-a', 'g-v', 'g-a', () => E.v(f, 'g-f') === 'contado');
+      const d = () => { const c = E.v(f, 'g-f') === 'contado'; f.querySelector('.g-af').style.display = c ? '' : 'none'; f.querySelectorAll('.g-pf').forEach(x => { x.style.display = c ? 'none' : ''; }); vivo(); }; f.querySelector('#g-f').addEventListener('change', d); d();
+    },
     onOk: f => sv.gasto({ serv: E.v(f, 'g-c'), desc: E.v(f, 'g-d').trim(), valor: E.v(f, 'g-v'), forma: E.v(f, 'g-f'), cta: E.v(f, 'g-a'), prov: E.v(f, 'g-p'), plazo: E.nv(f, 'g-pl') || 30, centro: E.v(f, 'g-ct') })
   });
 };
