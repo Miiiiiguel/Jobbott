@@ -184,6 +184,7 @@ const CONFIG = [
   { k: 'gente', t: 'Empleados', d: 'Quién trabaja y en qué área.', b: 'Agregar', ok: s => s.empleados.length > 1, a: 'em-ed', m: 'nomina' },
   { k: 'dinero', t: 'Dinero con que empiezas', d: 'Lo que hay hoy en la caja o en el banco.', b: 'Registrar', ok: s => s.movs.length > 0, a: 'mv-new', m: 'caja', ds: () => ({ tipo: 'ingreso', cta: 'caja' }) }
 ];
+E.CONFIG = CONFIG;
 E.configCard = () => {
   if (!(E.nube && E.nube.on) || E.rol() !== 'gerente' || E.pref.cfgOff) return '';
   const s = E.S, ok = CONFIG.map(c => { try { return !!c.ok(s); } catch (e) { return false; } }), n = ok.filter(Boolean).length;
@@ -192,8 +193,8 @@ E.configCard = () => {
   return `<section class="pasos cfgc" id="configura" aria-labelledby="cf-t">
     <header class="ps-h"><span class="ps-ring" role="img" aria-label="${n} de ${CONFIG.length} listos"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="tr" cx="20" cy="20" r="16"/><circle class="pr" cx="20" cy="20" r="16" pathLength="100" style="stroke-dasharray:${(n / CONFIG.length * 100).toFixed(1)} 100${n ? '' : ';opacity:0'}"/></svg><b aria-hidden="true">${n}/${CONFIG.length}</b></span>
       <div class="ps-t"><p class="eyebrow"><i class="led" aria-hidden="true"></i>Empresa nueva</p><h3 id="cf-t">Configura ${esc(s.cfg.empresa)}</h3></div>
-      <button type="button" class="btn sm ghost" data-act="cfg-off">Ocultar</button><p class="note ps-d">Llena esto en orden y luego ya puedes comprar, producir y vender. Cada paso se marca solo.</p></header>
-    <ol class="ps-l">${CONFIG.map((c, i) => `<li data-k="${c.k}" class="${ok[i] ? 'ok' : ''}"><span class="ps-c" aria-hidden="true">${ok[i] ? svg(IC.ok, 16, 2.6) : i + 1}</span><div class="ps-x"><b>${ok[i] ? '<span class="sr">Listo: </span>' : ''}${esc(c.t)}</b><small>${esc(c.d)}</small></div><button type="button" class="btn sm${i === sig ? ' pri' : ' ghost'}" data-act="cfg-paso" data-k="${c.k}">${ok[i] ? 'Ver' : esc(c.b)}<span class="sr">: ${esc(c.t)}</span></button></li>`).join('')}</ol></section>`;
+      <span class="cfg-bts">${E.btn('arranque', 'Paso a paso', 'sm pri')}<button type="button" class="btn sm ghost" data-act="cfg-off">Ocultar</button></span><p class="note ps-d">Llena esto en orden y luego ya puedes comprar, producir y vender. Cada paso se marca solo. Con “Paso a paso” te explico cada uno con un ejemplo y puedes pegar listas de Excel.</p></header>
+    <ol class="ps-l">${CONFIG.map((c, i) => `<li data-k="${c.k}" class="${ok[i] ? 'ok' : ''}"><span class="ps-c" aria-hidden="true">${ok[i] ? svg(IC.ok, 16, 2.6) : i + 1}</span><div class="ps-x"><b>${ok[i] ? '<span class="sr">Listo: </span>' : ''}${esc(c.t)}</b><small>${esc(c.d)}</small></div><button type="button" class="btn sm${i === sig ? '' : ' ghost'}" data-act="cfg-paso" data-k="${c.k}">${ok[i] ? 'Ver' : esc(c.b)}<span class="sr">: ${esc(c.t)}</span></button></li>`).join('')}</ol></section>`;
 };
 E.acts['cfg-paso'] = b => {
   const c = CONFIG.find(x => x.k === b.dataset.k); if (!c) return;

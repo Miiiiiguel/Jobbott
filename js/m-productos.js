@@ -241,7 +241,7 @@ E.acts['mp-ed'] = b => {
   });
 };
 E.acts['srv-ed'] = b => {
-  const s = E.S, x = b.dataset.id ? sv.serv(b.dataset.id) : { id: '', n: '', tipo: 'gasto', tarifa: 0 };
+  const s = E.S, x = b.dataset.id ? sv.serv(b.dataset.id) : { id: '', n: '', tipo: b.dataset.tipo === 'destajo' ? 'destajo' : 'gasto', tarifa: 0 };
   E.modal({
     title: x.id ? `Servicio ${x.id}` : 'Nuevo servicio',
     body: `<div class="g2">${E.fld('sv-id', 'Código', E.inp('sv-id', `value="${esc(x.id)}" ${x.id ? 'disabled' : 'inputmode="numeric" placeholder="Ej. 012"'}`))}${E.fld('sv-n', 'Nombre', E.inp('sv-n', `value="${esc(x.n)}"`))}${E.fld('sv-t', 'Tipo', E.sel('sv-t', [['gasto', 'Gasto de la empresa'], ['destajo', 'Pago al destajo']], x.tipo))}${E.fld('sv-r', 'Tarifa por par (destajo)', E.inp('sv-r', `type="number" min="0" value="${x.tarifa || 0}"`))}</div><p class="note">Los de tipo gasto aparecen como rubros en Gastos. Los de destajo se asocian a un área en la línea de producción y se pagan al escanear.</p>`,

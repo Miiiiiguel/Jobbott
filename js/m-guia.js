@@ -217,7 +217,7 @@ E.acts.ayuda = () => {
   const id = E.current(), g = E.GUIA[id];
   E.modal({
     title: 'Guía', ok: '', wide: true,
-    body: `<div class="hgrid">${E.videos ? `<button type="button" class="hb1 hb-vd" data-act="vd-lista">${E.bot(24)}<span><b>Videos con voz</b><small>Jobbott te explica cada área, solo</small></span></button>` : ''}<button type="button" class="hb1" data-act="tour">${E.icon('inicio', 22)}<span><b>Repetir el recorrido</b><small>Un minuto, paso a paso</small></span></button>
+    body: `<div class="hgrid">${E.videos ? `<button type="button" class="hb1 hb-vd" data-act="vd-lista">${E.bot(24)}<span><b>Videos con voz</b><small>Jobbott te explica cada área, solo</small></span></button>` : ''}<button type="button" class="hb1" data-act="ar-recorrido">${E.icon('produccion', 22)}<span><b>Recorrido por la fábrica</b><small>Módulo por módulo, cómo se trabaja cada día</small></span></button>${E.rol() === 'gerente' || E.rol() === 'jefe' ? `<button type="button" class="hb1" data-act="arranque">${E.icon('productos', 22)}<span><b>Paso a paso: carga tus datos</b><small>Empresa nueva: qué llenar, con ejemplos y listas de Excel</small></span></button>` : ''}<button type="button" class="hb1" data-act="tour">${E.icon('inicio', 22)}<span><b>Repetir el recorrido de la pantalla</b><small>Un minuto: menú, buscar y asistente</small></span></button>
       <button type="button" class="hb1" data-act="rol-cambiar">${E.icon('terceros', 22)}<span><b>Cambiar de rol</b><small>Estás como ${esc(E.ROLES[E.rol()].n)}</small></span></button>
       <button type="button" class="hb1" data-act="asis-abrir">${E.icon('ia', 22)}<span><b>Preguntar al asistente</b><small>Responde y te lleva a la tarea</small></span></button>${E.pref.pasosOff && E.rol() !== 'operario' ? `<button type="button" class="hb1" data-act="pasos-on">${E.icon('igerencial', 22)}<span><b>Ver los primeros pasos</b><small>Cinco cosas para aprender haciendo</small></span></button>` : ''}</div>
       ${g && g.pasos.length ? `<section><h3 class="h3">Cómo funciona ${esc(E.meta[id].t)}</h3><p class="note" style="margin:4px 0 10px">${E.rich(g.para)}</p>${E.pasos(id)}</section>` : ''}
@@ -279,12 +279,19 @@ E.tour = () => {
     runSteps(E.rol() === 'operario' ? STEPS.operario : STEPS.base);
   });
 };
+/* recorrido con pasos en distintos módulos: cada paso puede llevar a su módulo (go) antes de señalar */
+E.recorrer = steps => {
+  if (tourEl) endTour();
+  tourEl = document.createElement('div'); tourEl.className = 'tour';
+  document.body.append(tourEl);
+  runSteps(steps);
+};
 function runSteps(steps) {
   if (!tourEl) return;
   tourEl.innerHTML = `<div class="spot"></div><div class="tip" role="dialog" aria-modal="true" aria-live="polite"><p class="tip-n"></p><h3></h3><p class="tip-x"></p><div class="tip-f"><button type="button" class="lk" data-t="skip">Saltar</button><span style="flex:1"></span><button type="button" class="btn sm" data-t="prev">Atrás</button><button type="button" class="btn sm pri" data-t="next">Siguiente</button></div></div>`;
   const spot = tourEl.querySelector('.spot'), tip = tourEl.querySelector('.tip');
   const vis = st => [...document.querySelectorAll(typeof st.el === 'function' ? st.el() : st.el)].find(el => el.getClientRects().length) || null;
-  const list = steps.filter(vis);
+  const list = steps.filter(st => st.go || vis(st));
   let i = 0, el = null;
   tourPlace = () => {
     if (!el || !tourEl) return;
@@ -301,7 +308,8 @@ function runSteps(steps) {
   };
   const show = async () => {
     const st = list[i];
-    el = vis(st);
+    if (st.go && E.current() !== st.go) { E.go(st.go); await wait(480); if (!tourEl) return; }
+    el = vis(st) || (st.go ? [...document.querySelectorAll('#view .mhead, #view')].find(x => x.getClientRects().length) : null);
     if (!el) { i++; return i < list.length ? show() : endTour(); }
     const top = el.closest('.top'), fixed = getComputedStyle(el).position === 'fixed' || el.closest('#side,.tabbar') || (top && getComputedStyle(top).position === 'sticky');
     if (!fixed) { el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); await wait(420); }

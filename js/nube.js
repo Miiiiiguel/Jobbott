@@ -765,6 +765,8 @@ const NOMROL = r => (E.ROLES[r] || {}).n || r;
 const entraComo = m => `${m.usuario}@${N.yo.clave}`;
 let miembros = [];
 const cargarMiembros = async () => { try { miembros = await api.miembros(emp); } catch (err) { /* luego */ } return miembros; };
+N.miembros = () => miembros;
+N.cargarMiembros = cargarMiembros;
 N.quien = id => { const m = miembros.find(x => x.id === id); return m ? m.nombre : ''; };
 N.info = () => ({ head, pend: pend.length, fotoN, falla });
 

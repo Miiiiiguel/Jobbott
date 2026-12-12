@@ -217,6 +217,8 @@ svg text.ax{fill:var(--mut);font:400 12px var(--mono)}
 .sumline b{font-variant-numeric:tabular-nums}
 /* avisos: tinta oscura, se van solos a los 5 s y se pausan al pasar el puntero */
 #toasts{position:fixed;right:16px;bottom:82px;z-index:var(--z-toast);display:grid;gap:8px;width:min(400px,calc(100% - 32px))}
+/* con una ventana abierta, los avisos salen arriba para no tapar sus botones */
+body:has(#modal-root .ov) #toasts{bottom:auto;top:calc(14px + env(safe-area-inset-top))}
 .toast{position:relative;background:rgba(8,14,30,.95);color:#e8eef9;border:1px solid rgba(148,180,255,.18);border-radius:16px;padding:12px 46px 12px 14px;box-shadow:var(--sh3);animation:up var(--t3) var(--ease);font-size:14px;color-scheme:dark}
 .toast .chip{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:#fff}
 .toast .chip svg{color:var(--b300)}
@@ -980,6 +982,39 @@ td .pp-r{font-size:13.5px;padding:2px 0}
 .trf .acts .btn{min-height:44px;flex:1 1 120px}
 .warnbox{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 10%,transparent);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);color:var(--ink)}
 .note.dispo{margin:-4px 0 8px}
+.cfg-bts{display:inline-flex;gap:8px;flex-wrap:wrap}
+.ar-bar{height:6px;border-radius:99px;background:color-mix(in srgb,var(--acc) 14%,transparent);overflow:hidden;margin:0 0 12px}
+.ar-bar i{display:block;height:100%;background:var(--acc);border-radius:inherit;transition:width var(--t3) var(--ease)}
+.ar-mapa{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.ar-mapa button{width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:700 13px/1 var(--text);cursor:pointer;touch-action:manipulation}
+.ar-mapa button.ok{background:var(--ok);border-color:var(--ok);color:light-dark(#fff,#04241a)}
+.ar-mapa button.on{outline:2.5px solid var(--acc);outline-offset:2px}
+.ar-paso h3,.ar-fin h3{margin:2px 0 6px;font-size:22px}
+.ar-paso h4{margin:16px 0 8px;font-size:14px}
+.ar-que{margin:0 0 10px;font-size:15.5px;line-height:1.5}
+.ar-ej{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--acc) 7%,transparent);border:1px dashed color-mix(in srgb,var(--acc) 35%,transparent);font-size:14px}
+.ar-ej span{font:700 11px/1 var(--text);letter-spacing:.08em;text-transform:uppercase;color:var(--acc)}
+.ar-ok{color:var(--ok);font-weight:700}
+.ar-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.ar-chips li{padding:5px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;max-width:100%;overflow-wrap:anywhere}
+.ar-chips li.mas{border-style:dashed;color:var(--mut)}
+.ar-bts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.ar-bts .btn{min-height:44px}
+.ar-res{list-style:none;margin:12px 0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}
+.ar-res li{display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:12px;border:1px solid var(--line);font-size:14px}
+.ar-res li b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;border:1.5px solid var(--line);flex:none}
+.ar-res li.ok b{background:var(--ok);border-color:var(--ok);color:light-dark(#fff,#04241a)}
+.ar-res small{color:var(--mut)}
+.ar-cols{margin:6px 0 12px;padding-left:22px;font-size:14px;line-height:1.6}
+#ap-x{width:100%;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+.ar-h4{margin:14px 0 8px;font-size:14px}
+.ar-inv input{width:110px;text-align:right}
+.ar-pt{margin:0 0 12px}.ar-pt p{margin:0 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+footer .ar-atras{margin-right:auto}
+footer .ar-atras[hidden]{display:none}
+/* el paso a paso ya muestra lo que se agrega: mientras está abierto solo se ven los avisos de error */
+body:has(#modal-root .ar-mapa) #toasts .toast:not(.nb-mal){display:none}
+@media (max-width:600px){.ar-paso h3,.ar-fin h3{font-size:19px}.ar-bts .btn{flex:1 1 100%}}
 .pasosf{list-style:none;margin:12px 0;padding:0;display:grid;gap:6px;counter-reset:pf}
 .pasosf li{counter-increment:pf;display:grid;grid-template-columns:28px 1fr;column-gap:10px;align-items:center;padding:8px 12px;border-radius:12px;border:1px solid var(--line);font-size:14px}
 .pasosf li::before{content:counter(pf);grid-row:span 2;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;border:1.5px solid var(--line)}
@@ -1603,31 +1638,32 @@ body.nb-abierta{overflow:hidden}
 <div id="toasts" aria-live="polite"></div>
 <div id="modal-root"></div>
 <script>window.JB_NUBE = { url: 'https://lcrcfqjezdgjslxwxboa.supabase.co', key: 'sb_publishable_U_svgxImM64WNLiNw_qUIA_88Z57MoE' }; /* dirección de la nube y su llave pública (es pública a propósito: la seguridad está en el servidor) */</script>
-<script src="js/core.js?v=20261212b"></script>
-<script src="js/qr.js?v=20261212b"></script>
-<script src="js/services.js?v=20261212b"></script>
-<script src="js/m-produccion.js?v=20261212b"></script>
-<script src="js/m-productos.js?v=20261212b"></script>
-<script src="js/m-operacion.js?v=20261212b"></script>
-<script src="js/m-comercial.js?v=20261212b"></script>
-<script src="js/m-finanzas.js?v=20261212b"></script>
-<script src="js/m-personal.js?v=20261212b"></script>
-<script src="js/m-informes.js?v=20261212b"></script>
-<script src="js/m-pedidos.js?v=20261212b"></script>
-<script src="js/m-conexiones.js?v=20261212b"></script>
-<script src="js/m-inicio.js?v=20261212b"></script>
-<script src="js/m-guia.js?v=20261212b"></script>
-<script src="js/m-asistente.js?v=20261212b"></script>
-<script src="js/m-buscar.js?v=20261212b"></script>
-<script src="js/m-shell.js?v=20261212b"></script>
-<script src="js/m-presentar.js?v=20261212b"></script>
-<script src="js/m-tv.js?v=20261212b"></script>
-<script src="js/m-whatsapp.js?v=20261212b"></script>
-<script src="js/m-hallazgos.js?v=20261212b"></script>
-<script src="js/m-catalogo.js?v=20261212b"></script>
-<script src="js/m-voz.js?v=20261212b"></script>
-<script src="js/m-videos.js?v=20261212b"></script>
-<script src="js/nube.js?v=20261212b"></script>
-<script src="js/boot.js?v=20261212b"></script>
+<script src="js/core.js?v=20261212c"></script>
+<script src="js/qr.js?v=20261212c"></script>
+<script src="js/services.js?v=20261212c"></script>
+<script src="js/m-produccion.js?v=20261212c"></script>
+<script src="js/m-productos.js?v=20261212c"></script>
+<script src="js/m-operacion.js?v=20261212c"></script>
+<script src="js/m-comercial.js?v=20261212c"></script>
+<script src="js/m-finanzas.js?v=20261212c"></script>
+<script src="js/m-personal.js?v=20261212c"></script>
+<script src="js/m-informes.js?v=20261212c"></script>
+<script src="js/m-pedidos.js?v=20261212c"></script>
+<script src="js/m-conexiones.js?v=20261212c"></script>
+<script src="js/m-inicio.js?v=20261212c"></script>
+<script src="js/m-guia.js?v=20261212c"></script>
+<script src="js/m-asistente.js?v=20261212c"></script>
+<script src="js/m-buscar.js?v=20261212c"></script>
+<script src="js/m-shell.js?v=20261212c"></script>
+<script src="js/m-arranque.js?v=20261212c"></script>
+<script src="js/m-presentar.js?v=20261212c"></script>
+<script src="js/m-tv.js?v=20261212c"></script>
+<script src="js/m-whatsapp.js?v=20261212c"></script>
+<script src="js/m-hallazgos.js?v=20261212c"></script>
+<script src="js/m-catalogo.js?v=20261212c"></script>
+<script src="js/m-voz.js?v=20261212c"></script>
+<script src="js/m-videos.js?v=20261212c"></script>
+<script src="js/nube.js?v=20261212c"></script>
+<script src="js/boot.js?v=20261212c"></script>
 </body>
 </html>
