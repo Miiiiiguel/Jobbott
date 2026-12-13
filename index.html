@@ -848,6 +848,9 @@ body.teclado .tabbar{transform:translateY(115%)}
 #view{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 #toasts{right:12px;bottom:calc(76px + env(safe-area-inset-bottom));width:calc(100% - 24px)}
 body:has(#modal-root .ov) #toasts{bottom:auto;top:calc(10px + env(safe-area-inset-top))}
+/* en el celular, solo el aviso más reciente y sin la fila de módulos: no tapa el botón de escanear */
+#toasts .toast:nth-child(n+2):not(.nb-mal){display:none}
+#toasts .toast > div{display:none}
 #side{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
 .side-x{display:block;margin:16px 4px 0}
 .side-x .btn{width:100%}
@@ -1638,32 +1641,32 @@ body.nb-abierta{overflow:hidden}
 <div id="toasts" aria-live="polite"></div>
 <div id="modal-root"></div>
 <script>window.JB_NUBE = { url: 'https://lcrcfqjezdgjslxwxboa.supabase.co', key: 'sb_publishable_U_svgxImM64WNLiNw_qUIA_88Z57MoE' }; /* dirección de la nube y su llave pública (es pública a propósito: la seguridad está en el servidor) */</script>
-<script src="js/core.js?v=20261212c"></script>
-<script src="js/qr.js?v=20261212c"></script>
-<script src="js/services.js?v=20261212c"></script>
-<script src="js/m-produccion.js?v=20261212c"></script>
-<script src="js/m-productos.js?v=20261212c"></script>
-<script src="js/m-operacion.js?v=20261212c"></script>
-<script src="js/m-comercial.js?v=20261212c"></script>
-<script src="js/m-finanzas.js?v=20261212c"></script>
-<script src="js/m-personal.js?v=20261212c"></script>
-<script src="js/m-informes.js?v=20261212c"></script>
-<script src="js/m-pedidos.js?v=20261212c"></script>
-<script src="js/m-conexiones.js?v=20261212c"></script>
-<script src="js/m-inicio.js?v=20261212c"></script>
-<script src="js/m-guia.js?v=20261212c"></script>
-<script src="js/m-asistente.js?v=20261212c"></script>
-<script src="js/m-buscar.js?v=20261212c"></script>
-<script src="js/m-shell.js?v=20261212c"></script>
-<script src="js/m-arranque.js?v=20261212c"></script>
-<script src="js/m-presentar.js?v=20261212c"></script>
-<script src="js/m-tv.js?v=20261212c"></script>
-<script src="js/m-whatsapp.js?v=20261212c"></script>
-<script src="js/m-hallazgos.js?v=20261212c"></script>
-<script src="js/m-catalogo.js?v=20261212c"></script>
-<script src="js/m-voz.js?v=20261212c"></script>
-<script src="js/m-videos.js?v=20261212c"></script>
-<script src="js/nube.js?v=20261212c"></script>
-<script src="js/boot.js?v=20261212c"></script>
+<script src="js/core.js?v=20261213a"></script>
+<script src="js/qr.js?v=20261213a"></script>
+<script src="js/services.js?v=20261213a"></script>
+<script src="js/m-produccion.js?v=20261213a"></script>
+<script src="js/m-productos.js?v=20261213a"></script>
+<script src="js/m-operacion.js?v=20261213a"></script>
+<script src="js/m-comercial.js?v=20261213a"></script>
+<script src="js/m-finanzas.js?v=20261213a"></script>
+<script src="js/m-personal.js?v=20261213a"></script>
+<script src="js/m-informes.js?v=20261213a"></script>
+<script src="js/m-pedidos.js?v=20261213a"></script>
+<script src="js/m-conexiones.js?v=20261213a"></script>
+<script src="js/m-inicio.js?v=20261213a"></script>
+<script src="js/m-guia.js?v=20261213a"></script>
+<script src="js/m-asistente.js?v=20261213a"></script>
+<script src="js/m-buscar.js?v=20261213a"></script>
+<script src="js/m-shell.js?v=20261213a"></script>
+<script src="js/m-arranque.js?v=20261213a"></script>
+<script src="js/m-presentar.js?v=20261213a"></script>
+<script src="js/m-tv.js?v=20261213a"></script>
+<script src="js/m-whatsapp.js?v=20261213a"></script>
+<script src="js/m-hallazgos.js?v=20261213a"></script>
+<script src="js/m-catalogo.js?v=20261213a"></script>
+<script src="js/m-voz.js?v=20261213a"></script>
+<script src="js/m-videos.js?v=20261213a"></script>
+<script src="js/nube.js?v=20261213a"></script>
+<script src="js/boot.js?v=20261213a"></script>
 </body>
 </html>

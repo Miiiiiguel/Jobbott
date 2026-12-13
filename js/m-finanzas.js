@@ -28,11 +28,12 @@ const saldoVivo = (f, ctaId, valId, despuesDe, aplica = () => true) => {
 };
 /* la caja de quien está usando la app (en la nube), si tiene una */
 const miCaja = () => { const y = E.quienSoy(), c = y.emp && E.S.cajas.find(x => x.usuario === y.emp); return c ? c.id : 'caja'; };
+E.miCaja = miCaja;
 
 /* ================= CAJA ================= */
 E.mods.caja = v => {
   const s = E.S, hoy = E.today(), d30 = sv.desde(30), st = sv.stats();
-  const [tabs, cur] = E.tabs('caja', [...s.cajas.map(c => [c.id, c.nombre]), ['inf', 'Informe de cajas']], s.cajas[0].id);
+  const [tabs, cur] = E.tabs('caja', [...s.cajas.map(c => [c.id, c.nombre]), ['inf', 'Informe de cajas']], s.cajas.some(c => c.id === miCaja()) ? miCaja() : s.cajas[0].id);
   const cj = s.cajas.find(c => c.id === cur);
   let acts, kp, body;
   if (cj) {
@@ -77,7 +78,7 @@ E.acts['mv-new'] = b => {
   const tipo = b.dataset.tipo, s = E.S;
   E.modal({
     title: tipo === 'ingreso' ? 'Entrada de dinero' : 'Salida de dinero',
-    body: `<div class="g2">${E.fld('mv-c', 'Cuenta', E.sel('mv-c', sv.ctas(), b.dataset.cta || 'caja'))}${E.fld('mv-v', 'Valor', E.inp('mv-v', 'type="number" min="0" inputmode="numeric"'))}</div>${E.fld('mv-t', 'Concepto', E.inp('mv-t', `placeholder="${tipo === 'ingreso' ? 'Ej. venta de retal de sintético' : 'Ej. anticipo a mensajero'}"`))}${E.fld('mv-r', 'Tercero (opcional)', E.sel('mv-r', [['', 'Ninguno'], ...s.terceros.map(t => [t.id, t.nombre])], ''))}<p class="note">Para ventas, compras, gastos y nómina usa su módulo: así queda conectado con todo lo demás.</p>`,
+    body: `<div class="g2">${E.fld('mv-c', 'Cuenta', E.sel('mv-c', sv.ctas(), b.dataset.cta || miCaja()))}${E.fld('mv-v', 'Valor', E.inp('mv-v', 'type="number" min="0" inputmode="numeric"'))}</div>${E.fld('mv-t', 'Concepto', E.inp('mv-t', `placeholder="${tipo === 'ingreso' ? 'Ej. venta de retal de sintético' : 'Ej. anticipo a mensajero'}"`))}${E.fld('mv-r', 'Tercero (opcional)', E.sel('mv-r', [['', 'Ninguno'], ...s.terceros.map(t => [t.id, t.nombre])], ''))}<p class="note">Para ventas, compras, gastos y nómina usa su módulo: así queda conectado con todo lo demás.</p>`,
     onOpen: f => { if (tipo !== 'ingreso') saldoVivo(f, 'mv-c', 'mv-v', 'mv-c'); },
     onOk: f => sv.manual({ cta: E.v(f, 'mv-c'), tipo, valor: E.v(f, 'mv-v'), concepto: E.v(f, 'mv-t').trim(), ter: E.v(f, 'mv-r') })
   });
@@ -176,9 +177,17 @@ E.acts['cc-new'] = b => {
     onOpen: f => {
       const tot = () => [...f.querySelectorAll('[data-d]')].reduce((a, i) => a + i.dataset.d * (+i.value || 0), 0);
       const d = () => { const t = tot(), dif = t - sis; f.querySelector('#cc-s').innerHTML = `<span>Contado <b>${money(t)}</b></span><span>Diferencia <b style="color:${dif < 0 ? 'var(--bad)' : dif > 0 ? 'var(--ok)' : 'inherit'}">${dif === 0 ? 'cuadra' : (dif > 0 ? '+' : '') + money(dif)}</b></span>`; };
-      f.addEventListener('input', d); d(); f._tot = tot;
+      f.addEventListener('input', () => { f._seguro = 0; d(); }); d(); f._tot = tot;
     },
-    onOk: f => sv.cierre({ caja, contado: f._tot() })
+    onOk: f => {
+      /* una diferencia muy grande casi siempre es un error al contar (un cero de más): se confirma antes de registrarla */
+      const dif = f._tot() - sis;
+      if (Math.abs(dif) > Math.max(50000, Math.abs(sis) * 0.2) && !f._seguro) {
+        f._seguro = 1;
+        throw Error(`La diferencia es de ${(dif > 0 ? '+' : '') + money(dif)} y quedaría registrada como ${dif > 0 ? 'sobrante' : 'faltante'}. Revisa el conteo. Si está bien, toca «Cerrar caja» otra vez.`);
+      }
+      sv.cierre({ caja, contado: f._tot() });
+    }
   });
 };
 
@@ -236,7 +245,7 @@ E.acts.abono = b => {
   const s = E.S, d = s.ventas.find(x => x.id === b.dataset.id) || sv.cxpDocs().find(x => x.id === b.dataset.id), cxc = !!d.cli, t = sv.ter(cxc ? d.cli : d.prov);
   E.modal({
     title: cxc ? `Recaudar ${d.id}` : `Pagar ${d.id}`, ok: cxc ? 'Registrar recaudo' : 'Registrar pago',
-    body: `<div class="sumline"><span>${esc(t.nombre)}</span><span>Total <b>${money(d.total)}</b></span><span>Saldo <b>${money(d.saldo)}</b></span></div><div class="g2">${E.fld('ab-v', 'Valor', E.inp('ab-v', `type="number" min="1" max="${d.saldo}" value="${d.saldo}"`))}${E.fld('ab-c', cxc ? 'Entra a' : 'Sale de', E.sel('ab-c', sv.ctas(), s.bancos[0]?.id || 'caja'))}</div><p class="note">Queda un ${cxc ? 'recibo de caja' : 'comprobante de egreso'} en Archivos y el saldo baja en el estado de cuenta del tercero.</p>`,
+    body: `<div class="sumline"><span>${esc(t.nombre)}</span><span>Total <b>${money(d.total)}</b></span><span>Saldo <b>${money(d.saldo)}</b></span></div><div class="g2">${E.fld('ab-v', 'Valor', E.inp('ab-v', `type="number" min="1" max="${d.saldo}" value="${d.saldo}"`))}${E.fld('ab-c', cxc ? 'Entra a' : 'Sale de', E.sel('ab-c', sv.ctas(), miCaja() !== 'caja' ? miCaja() : s.bancos[0]?.id || 'caja'))}</div><p class="note">Queda un ${cxc ? 'recibo de caja' : 'comprobante de egreso'} en Archivos y el saldo baja en el estado de cuenta del tercero.</p>`,
     onOk: f => sv.abono(d.id, E.v(f, 'ab-v'), E.v(f, 'ab-c'))
   });
 };

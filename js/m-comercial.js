@@ -9,7 +9,7 @@ E.bindSearch = (v, key) => {
   i.addEventListener('input', () => { E.ui['q' + key] = i.value; clearTimeout(E._qt); E._qt = setTimeout(() => { E.refresh(); const n = document.querySelector('#q-' + key); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); });
 };
 const match = (key, txt) => { const q = (E.ui['q' + key] || '').toLowerCase().trim(); return !q || txt.toLowerCase().includes(q); };
-const pagoFields = (form0 = 'contado') => `<div class="g2">${E.fld('pg-f', 'Forma de pago', E.sel('pg-f', [['contado', 'Contado'], ['credito', 'Crédito']], form0))}${E.fld('pg-c', 'Cuenta', E.sel('pg-c', sv.ctas(), 'caja'), 'pg-cf')}${E.fld('pg-p', 'Plazo en días', E.inp('pg-p', 'type="number" min="1" value="30"'), 'pg-pf')}</div>`;
+const pagoFields = (form0 = 'contado') => `<div class="g2">${E.fld('pg-f', 'Forma de pago', E.sel('pg-f', [['contado', 'Contado'], ['credito', 'Crédito']], form0))}${E.fld('pg-c', 'Cuenta', E.sel('pg-c', sv.ctas(), E.miCaja ? E.miCaja() : 'caja'), 'pg-cf')}${E.fld('pg-p', 'Plazo en días', E.inp('pg-p', 'type="number" min="1" value="30"'), 'pg-pf')}</div>`;
 const bindPago = (form, cb) => { const d = () => { const c = E.v(form, 'pg-f') === 'contado'; form.querySelector('.pg-cf').style.display = c ? '' : 'none'; form.querySelector('.pg-pf').style.display = c ? 'none' : ''; cb && cb(); }; form.querySelector('#pg-f').addEventListener('change', d); d(); };
 const pago = form => ({ forma: E.v(form, 'pg-f'), cta: E.v(form, 'pg-c'), plazo: E.nv(form, 'pg-p') || 30 });
 

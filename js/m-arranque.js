@@ -72,7 +72,7 @@ E.acts.arranque = b => {
   const s = E.S, ps = lista();
   if (b && b.dataset && b.dataset.paso) E.ui.arr = Math.max(0, ps.findIndex(p => p.k === b.dataset.paso));
   else if (E.ui.arr == null) { const j = ps.findIndex(p => !p.opc && !okDe(p, s)); E.ui.arr = j < 0 ? ps.length : j; }
-  if (nube() && E.nube.miembros && E.nube.cargarMiembros) E.nube.cargarMiembros().then(() => pintar());
+  if (nube() && E.nube.miembros && E.nube.cargarMiembros) E.nube.cargarMiembros();
   const m = E.modal({
     title: 'Paso a paso: carga tus datos', ok: 'Siguiente', wide: true, guard: false, body: '',
     onOk: () => { const n = lista().length; if ((E.ui.arr || 0) < n) { E.ui.arr = (E.ui.arr || 0) + 1; pintar(); m.el.querySelector('.dlg').scrollTop = 0; m.el.querySelector('.body').scrollTop = 0; return false; } E.ui.arr = null; }
@@ -90,6 +90,7 @@ E.acts.arranque = b => {
 };
 /* al guardar un formulario encima, la ventana se actualiza sola (y el paso queda marcado) */
 E.hooks.push(() => { if (abierto) setTimeout(pintar, 0); });
+E.arrPintar = () => { if (abierto) setTimeout(pintar, 0); };
 E.acts['ar-cfg'] = () => { const c = $('#cfg'); if (c) c.click(); };
 
 /* ---------- pegar listas desde Excel: clientes y proveedores, insumos, empleados ---------- */
